@@ -1398,6 +1398,227 @@ def test_postgres_cashier_payment_amount_duplicate_and_late_reconciliation(multi
     assert late_attempt is not None and late_attempt.status == "reconciliation"
 
 
+def _postgres_kitchen_principal(records):
+    from unifood.logic_rules.access_rules import Role as AccessRole, permissions_for_role
+    from unifood.persistence.models import Membership, SessionRecord, User
+    from unifood.processor.authentication_service import AuthenticatedPrincipal
+
+    with Session(records["admin_engine"]) as db:
+        user = db.get(User, records["worker_id"])
+    assert user is not None
+    membership_id = records["worker_membership_id"]
+    membership = Membership(
+        id=membership_id,
+        tenant_id=records["tenant_a"],
+        user_id=records["worker_id"],
+        establishment_id=records["establishment_a1"],
+        role="kitchen",
+        is_active=True,
+    )
+    principal_session = SessionRecord(
+        id=uuid4(),
+        user_id=records["worker_id"],
+        active_membership_id=membership_id,
+        active_establishment_id=records["establishment_a1"],
+        token_hash=digest_session_token("postgres-kitchen-session"),
+        csrf_token_hash=digest_session_token("postgres-kitchen-csrf"),
+        expires_at=datetime.now(UTC) + timedelta(hours=1),
+    )
+    role = AccessRole.KITCHEN
+    return AuthenticatedPrincipal(
+        user=user,
+        session=principal_session,
+        memberships=(membership,),
+        membership_roles={membership_id: frozenset({role.value})},
+        permissions_by_membership={membership_id: permissions_for_role(role)},
+        establishments_by_membership={membership_id: (records["establishment_a1"],)},
+    )
+
+
+def test_postgres_kitchen_queue_is_paid_and_establishment_scoped(multitenant_records) -> None:
+    from unifood.persistence.models import Order
+    from unifood.processor.dashboard_service import get_dashboard_summary
+
+    records = multitenant_records
+    order_id = records["order_a1"]
+    unpaid_order_id = uuid4()
+    records["extra_order_ids"].append(unpaid_order_id)
+    now = datetime.now(UTC)
+    with Session(records["admin_engine"]) as db, db.begin():
+        for candidate_id in (order_id, records["order_a2"]):
+            candidate = db.get(Order, candidate_id)
+            assert candidate is not None
+            candidate.status = "enabled"
+            candidate.payment_status = "confirmed"
+        db.add(
+            Order(
+                id=unpaid_order_id,
+                tenant_id=records["tenant_a"],
+                establishment_id=records["establishment_a1"],
+                user_id=records["student_id"],
+                channel="digital",
+                status="enabled",
+                payment_status="pending",
+                public_code=uuid4().hex[:8].upper(),
+                pickup_token_hash="a" * 64,
+                idempotency_key=f"unpaid-{uuid4().hex}",
+                total_cents=100,
+                reservation_expires_at=now + timedelta(minutes=5),
+                created_at=now,
+                updated_at=now,
+            )
+        )
+
+    with Session(records["runtime_engine"]) as db:
+        result = get_dashboard_summary(db, _postgres_kitchen_principal(records))
+
+    assert [row["id"] for row in result["orders"]] == [str(order_id)]
+    assert result["metrics"]["new_orders"] == 1
+    assert "total_cents" not in result["orders"][0]
+
+
+def test_postgres_concurrent_kitchen_transition_is_applied_once(multitenant_records) -> None:
+    from unifood.persistence.models import AuditEvent, Order, Reservation
+    from unifood.processor.dashboard_service import advance_kitchen_order
+
+    records = multitenant_records
+    order_id = records["order_a1"]
+    principal = _postgres_kitchen_principal(records)
+    now = datetime.now(UTC)
+    with Session(records["admin_engine"]) as db, db.begin():
+        order = db.get(Order, order_id)
+        assert order is not None
+        order.status = "enabled"
+        order.payment_status = "confirmed"
+        db.add(
+            Reservation(
+                id=uuid4(),
+                tenant_id=records["tenant_a"],
+                order_id=order_id,
+                status="active",
+                expires_at=now + timedelta(minutes=5),
+            )
+        )
+
+    barrier = Barrier(2)
+
+    def start_preparation() -> dict[str, object]:
+        with Session(records["runtime_engine"]) as db:
+            barrier.wait(timeout=15)
+            return advance_kitchen_order(
+                db, principal, order_id, next_status="in_preparation"
+            )
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        results = list(pool.map(lambda _: start_preparation(), range(2)))
+
+    assert sum(result["replayed"] is False for result in results) == 1
+    assert sum(result["replayed"] is True for result in results) == 1
+    with Session(records["admin_engine"]) as db:
+        order = db.get(Order, order_id)
+        audit_count = db.scalar(
+            select(func.count(AuditEvent.id)).where(
+                AuditEvent.action == "order.preparation_advanced",
+                AuditEvent.entity_id == str(order_id),
+            )
+        )
+    assert order is not None and order.status == "in_preparation"
+    assert audit_count == 1
+
+
+def _postgres_delivery_principal(records):
+    from unifood.logic_rules.access_rules import Role as AccessRole, permissions_for_role
+    from unifood.persistence.models import Membership, SessionRecord, User
+    from unifood.processor.authentication_service import AuthenticatedPrincipal
+
+    with Session(records["admin_engine"]) as db:
+        user = db.get(User, records["worker_id"])
+    assert user is not None
+    membership_id = records["worker_membership_id"]
+    membership = Membership(
+        id=membership_id,
+        tenant_id=records["tenant_a"],
+        user_id=records["worker_id"],
+        establishment_id=records["establishment_a1"],
+        role="delivery",
+        is_active=True,
+    )
+    principal_session = SessionRecord(
+        id=uuid4(),
+        user_id=records["worker_id"],
+        active_membership_id=membership_id,
+        active_establishment_id=records["establishment_a1"],
+        token_hash=digest_session_token("postgres-delivery-session"),
+        csrf_token_hash=digest_session_token("postgres-delivery-csrf"),
+        expires_at=datetime.now(UTC) + timedelta(hours=1),
+    )
+    role = AccessRole.DELIVERY
+    return AuthenticatedPrincipal(
+        user=user,
+        session=principal_session,
+        memberships=(membership,),
+        membership_roles={membership_id: frozenset({role.value})},
+        permissions_by_membership={membership_id: permissions_for_role(role)},
+        establishments_by_membership={membership_id: (records["establishment_a1"],)},
+    )
+
+
+def test_postgres_concurrent_pickup_validation_consumes_one_credential_once(
+    multitenant_records,
+) -> None:
+    import hashlib
+
+    from unifood.persistence.models import AuditEvent, Order
+    from unifood.processor.dashboard_service import DashboardConflict, validate_pickup
+
+    records = multitenant_records
+    principal = _postgres_delivery_principal(records)
+    order_id = records["order_a1"]
+    credential = f"private-pickup-{uuid4().hex}"
+    now = datetime.now(UTC)
+    with Session(records["admin_engine"]) as db, db.begin():
+        order = db.get(Order, order_id)
+        assert order is not None
+        order.status = "ready"
+        order.payment_status = "confirmed"
+        order.ready_at = now
+        order.pickup_credential_expires_at = now + timedelta(minutes=5)
+        order.pickup_token_used_at = None
+        order.pickup_token_hash = hashlib.sha256(credential.encode()).hexdigest()
+        order.delivered_at = None
+
+    barrier = Barrier(2)
+
+    def attempt_delivery() -> str:
+        with Session(records["runtime_engine"]) as db:
+            barrier.wait(timeout=15)
+            try:
+                validate_pickup(db, principal, order_id, credential=credential)
+            except DashboardConflict:
+                return "conflict"
+            return "delivered"
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        outcomes = list(pool.map(lambda _: attempt_delivery(), range(2)))
+
+    assert sorted(outcomes) == ["conflict", "delivered"]
+    with Session(records["admin_engine"]) as db:
+        order = db.get(Order, order_id)
+        audits = db.scalars(
+            select(AuditEvent).where(
+                AuditEvent.action == "pickup.credential_validated",
+                AuditEvent.entity_id == str(order_id),
+            )
+        ).all()
+    assert order is not None
+    assert order.status == "delivered"
+    assert order.delivered_at is not None
+    assert order.pickup_token_used_at is not None
+    assert len(audits) == 1
+    assert audits[0].actor_user_id == records["worker_id"]
+    assert credential not in str(audits[0].details)
+
+
 @pytest.mark.parametrize(
     "invalid_claim", ["transaction_id", "issued_at", "expires_at", "expiry_before_issued_at"]
 )

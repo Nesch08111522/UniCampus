@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#18332e">
+    <meta name="description" content="Revisa incidencias y acciones administrativas de UniFood Campus.">
+    <title>Soporte y auditoría | UniFood Campus</title>
+    <link rel="stylesheet" href="/static/app.css">
+    <script defer src="/static/platform-support.js"></script>
+  </head>
+  <body class="dashboard-page admin-page support-page">
+    <a class="skip-link" href="#support-main">Saltar al contenido</a>
+    <header class="site-header dashboard-header">
+      <a class="brand" href="/catalog" aria-label="UniFood Campus, catálogo"><span class="brand-mark" aria-hidden="true"><span>UF</span></span><span class="brand-name">UniFood <span>Campus</span></span></a>
+      <nav class="primary-nav dashboard-top-nav" aria-label="Navegación SaaS">
+        <a href="#incidents-section">Incidencias</a>
+        <a href="#audit-section">Auditoría</a>
+      </nav>
+      <div class="session-area"><span class="session-label">Acceso con support:manage</span></div>
+    </header>
+    <div class="dashboard-layout">
+      <aside class="dashboard-rail" aria-label="Secciones de soporte">
+        <p class="dashboard-rail-label">PLATAFORMA</p>
+        <p class="dashboard-role-name">Atención y trazabilidad</p>
+        <nav class="dashboard-nav" aria-label="Navegación secundaria">
+          <a class="dashboard-nav-link" href="#incidents-section">Incidencias</a>
+          <a class="dashboard-nav-link" href="#audit-section">Auditoría</a>
+          <a class="dashboard-nav-link" href="/catalog">Catálogo</a>
+        </nav>
+        <p class="dashboard-rail-note">Las resoluciones quedan registradas. Los detalles sensibles de autenticación no se muestran en esta vista.</p>
+      </aside>
+      <main id="support-main" class="dashboard-main">
+        <section class="dashboard-intro" aria-labelledby="support-title">
+          <div><p class="eyebrow">Operación SaaS</p><h1 id="support-title">Soporte y auditoría</h1><p class="dashboard-lede">Atiende casos de cualquier concesionario y consulta acciones administrativas desde un mismo espacio autorizado.</p><p class="context-caption">Alcance global protegido por grant y permiso de soporte</p></div>
+          <div class="dashboard-actions"><span id="support-updated" class="updated-at">Preparando consultas…</span></div>
+        </section>
+
+        <section id="incidents-section" class="admin-section" aria-labelledby="incidents-title">
+          <div class="section-heading"><div><p class="eyebrow">Cola de atención</p><h2 id="incidents-title">Incidencias de pedidos</h2></div><span id="incident-count" class="count-badge" aria-label="Total de incidencias">—</span></div>
+          <form id="incident-filter-form" class="admin-panel support-filter-form">
+            <div class="report-filter-grid support-filter-grid">
+              <div class="field-group"><label for="incident-status">Estado</label><select id="incident-status" name="status"><option value="">Todas</option><option value="open">Abiertas</option><option value="resolved">Resueltas</option></select></div>
+              <div class="field-group"><label for="incident-priority">Prioridad</label><select id="incident-priority" name="priority"><option value="">Todas</option><option value="critical">Crítica</option><option value="high">Alta</option><option value="medium">Media</option><option value="low">Baja</option></select></div>
+              <div class="field-group support-filter-submit"><span class="visually-hidden">Actualizar incidencias</span><button class="button button-primary" type="submit">Aplicar filtros</button></div>
+            </div>
+          </form>
+          <p id="incident-feedback" class="form-feedback" role="status" aria-live="polite"></p>
+          <div class="report-table-wrap" role="region" aria-label="Lista global de incidencias" tabindex="0">
+            <table class="report-table support-table">
+              <caption>Incidencias autorizadas para administración SaaS</caption>
+              <thead><tr><th scope="col">Prioridad</th><th scope="col">Estado</th><th scope="col">Concesionario</th><th scope="col">Pedido</th><th scope="col">Descripción</th><th scope="col">Registrada</th><th scope="col">Acción</th></tr></thead>
+              <tbody id="incident-list"><tr><td colspan="7">Cargando incidencias…</td></tr></tbody>
+            </table>
+          </div>
+          <div class="support-pagination"><button id="incident-prev" class="button button-outline" type="button" disabled>Anterior</button><span id="incident-page-label" aria-live="polite">Página 1</span><button id="incident-next" class="button button-outline" type="button" disabled>Siguiente</button></div>
+        </section>
+
+        <section id="audit-section" class="admin-section" aria-labelledby="audit-title">
+          <div class="section-heading"><div><p class="eyebrow">Registro de cambios</p><h2 id="audit-title">Auditoría administrativa</h2></div></div>
+          <form id="audit-filter-form" class="admin-panel support-filter-form">
+            <div class="report-filter-grid support-filter-grid">
+              <div class="field-group"><label for="audit-from-date">Desde</label><input id="audit-from-date" name="from_date" type="date"></div>
+              <div class="field-group"><label for="audit-to-date">Hasta</label><input id="audit-to-date" name="to_date" type="date"></div>
+              <div class="field-group"><label for="audit-action">Acción exacta</label><input id="audit-action" name="action" maxlength="96" placeholder="Ej. tenant.updated"></div>
+              <div class="field-group support-filter-submit"><button class="button button-primary" type="submit">Filtrar auditoría</button></div>
+            </div>
+          </form>
+          <p id="audit-feedback" class="form-feedback" role="status" aria-live="polite"></p>
+          <div class="admin-section support-audit-group">
+            <div class="section-heading"><div><h3>Acciones de concesionarios</h3><p class="helper-copy">Se muestran metadatos y detalles permitidos; no se exponen credenciales, hashes ni tokens.</p></div></div>
+            <div class="report-table-wrap" role="region" aria-label="Eventos de auditoría de concesionarios" tabindex="0">
+              <table class="report-table support-table"><caption>Eventos tenant visibles para soporte</caption><thead><tr><th scope="col">Fecha</th><th scope="col">Concesionario</th><th scope="col">Actor</th><th scope="col">Acción</th><th scope="col">Entidad</th><th scope="col">Detalles permitidos</th></tr></thead><tbody id="audit-table-body"><tr><td colspan="6">Cargando eventos…</td></tr></tbody></table>
+            </div>
+          </div>
+          <div class="admin-section support-audit-group">
+            <div class="section-heading"><div><h3>Autenticación y plataforma</h3><p class="helper-copy">Los identificadores de sujeto y otros datos de verificación permanecen ocultos.</p></div></div>
+            <div class="report-table-wrap" role="region" aria-label="Eventos globales de autenticación" tabindex="0">
+              <table class="report-table support-table"><caption>Eventos globales de autenticación y soporte</caption><thead><tr><th scope="col">Fecha</th><th scope="col">Actor</th><th scope="col">Acción</th><th scope="col">Detalles permitidos</th></tr></thead><tbody id="auth-audit-table-body"><tr><td colspan="4">Cargando eventos…</td></tr></tbody></table>
+            </div>
+          </div>
+          <div class="support-pagination"><button id="audit-prev" class="button button-outline" type="button" disabled>Anterior</button><span id="audit-page-label" aria-live="polite">Página 1</span><button id="audit-next" class="button button-outline" type="button" disabled>Siguiente</button></div>
+        </section>
+      </main>
+    </div>
+    <footer class="site-footer dashboard-footer"><p>UniFood Campus · Soporte SaaS</p><p>La gestión global se limita a los roles con grant activo y permiso normalizado support:manage.</p></footer>
+  </body>
+</html>

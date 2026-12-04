@@ -90,7 +90,6 @@ _OperationalOrderReader = Annotated[
         require_access(
             allowed_roles=(
                 Role.CASHIER.value,
-                Role.KITCHEN.value,
                 Role.DELIVERY.value,
                 Role.TENANT_ADMIN.value,
                 Role.ESTABLISHMENT_ADMIN.value,

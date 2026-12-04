@@ -1,25 +1,31 @@
 # UniFood Campus — estado y trabajo pendiente
 
-**Actualizado:** 3 de diciembre de 2026, 21:08 (UTC−05:00)
+**Actualizado:** 4 de diciembre de 2026, 12:48 (UTC−05:00)
 
-**Estado global:** `not_ready` — `uniFoodBD` quedó migrada a PostgreSQL 17 y en Alembic `0011`; API y worker ya conectan al destino. No habilitar piloto con personas reales: faltan memberships/roles autorizados, credenciales de personal y cierre de brechas funcionales de las fases 2–8.
-**Alcance especificado:** fases 0–8. El plan anuncia 14, pero el documento recibido termina en la Fase 8.
+**Estado global:** `not_ready` para personas reales. Fases 9 y 10 siguen desplegadas en `uniFoodBD` (`0013_pickup_credential_lifecycle`), último estado operativo conocido. Fase 12 está implementada parcialmente en el árbol local para reportes y soporte; la suite local y un runner PostgreSQL aislado r3 la validaron (238 passed; `alembic_version=0014_phase12_reporting`). La revisión 0014 no se aplicó a `uniFoodBD`, que permanece en 0013; faltan superficies de administración SaaS/concesionario y recorridos visuales/autenticados.
+**Alcance especificado:** se recibieron criterios completos para Fases 9, 10 y 12. Fases 11, 13 y 14 no cuentan con especificación recibida.
 
 ## Evidencia vigente
 
-- Corte 21:01: Compose muestra API, `reservation-worker` y PostgreSQL activos. `/`, `/api/v1/health`, `/api/v1/catalog/sites` y `/api/v1/catalog/establishments` respondieron HTTP 200; las nueve páginas privadas y `GET /api/v1/dashboard` devolvieron HTTP 401 sin cookies.
-- Desde los contenedores API y worker, SQLAlchemy conectó a la base `uniFoodBD` con el rol `unifood_app`; la comprobación de privilegios devolvió `rolsuper=false` y `rolbypassrls=false` en ambos casos.
-- Destino local: PostgreSQL 17.12, Alembic `0011_fail_closed_rls_claims`, 29 tablas públicas, 28 con RLS y `FORCE ROW LEVEL SECURITY`, 112 políticas. El usuario runtime comprobó que GUCs de identidad y payload/firma falsificados se rechazan por `public.unifood_context_claims()` dentro de una transacción con `ROLLBACK`.
-- Conteos agregados, sin leer filas personales: 1 usuario, 0 `user_memberships`, 0 `membership_roles` y 0 grants SaaS. Por eso no existen credenciales verificadas para caja, cocina, entrega, administración de concesionario ni SaaS.
-- El origen Docker PostgreSQL 16 continúa saludable en `127.0.0.1:5433`, con su volumen preservado para rollback. El respaldo del origen y el respaldo previo del destino fueron comprobados con `pg_restore --list`; la restauración se hizo sin `--clean` y se conservaron ambos archivos locales.
-- La suite completa independiente sobre clon PostgreSQL: **185 passed, 1 skipped, 1 warning**. Ese resultado corresponde al clon y no es una certificación integral del destino nuevo ni de todos los recorridos de negocio.
+- Backup predespliegue: `backups/uniFoodBD-pre-kds-0012-20261204-102330.dump`, 202,960 bytes; `pg_dump` terminó y `pg_restore --list` pasó; ACL restringido. El rol `unifood_backup` se dejó `NOLOGIN NOBYPASSRLS` y se revocaron sus grants.
+- Backup pre-bootstrap: `backups/uniFoodBD-pre-demo-roster-20261204-105928.dump`, 198,409 bytes, SHA-256 `08e6f6c484066fd1299bc9710724a1e4d8243fa302c7ccaf018bad2a5e84d15e`; `pg_restore --list`, ACL local + SYSTEM y restauración completa pasaron. En el clon PostgreSQL 17 restaurado, Alembic avanzó de 0012 a 0013. **El dump precede al bootstrap DEMO** y no incluye las seis cuentas sintéticas añadidas después; no es una restauración íntegra del estado actual.
+- PostgreSQL Windows `postgresql-x64-17` activo en 5432. `uniFoodBD`/PostgreSQL 17.12 está ahora en `0013_pickup_credential_lifecycle`; columnas de vigencia/uso, función de emisión y `FORCE RLS` se verificaron.
+- API y `reservation-worker` Docker se reconstruyeron/recrearon con `--no-deps`; ambos confirmaron `uniFoodBD`, rol `unifood_app`, revisión 0013 y runtime sin `SUPERUSER`/`BYPASSRLS`. No se inició PostgreSQL 16 de Compose y su volumen se conserva.
+- Smoke HTTP postdespliegue: portada, health, CSS y JS respondieron 200; panel/dashboard, emisión y entrega sin sesión devolvieron 401. El JavaScript servido contiene marcadores de cámara/QR. No se creó pedido, pago ni credencial; tampoco se probó una entrega live.
+- URL efectiva de migraciones Compose apuntó a `uniFoodBD:5432` como `unifood_migrator`; `docker compose run --rm --no-deps migrate` aplicó 0013 sin error con `UNIFOOD_DEMO_SEED=false`.
+- `unifood_app`: `rolsuper=false`, `rolbypassrls=false`, `USAGE` de `unifood_private=false`, `CREATE` en `public=true` y dueño de `public.orders`. `unifood_migrator`: `rolsuper=false`, `rolbypassrls=false`, `USAGE`/lectura de la clave RLS privada; es miembro de `unifood_app` y hereda permisos DDL. La membresía rompe la separación limpia entre runtime y migraciones y debe corregirse en una tarea controlada.
+- Conteo tras bootstrap: 7 usuarios totales (6 DEMO añadidos), 2 tenants/campus/establecimientos, 4 `user_memberships`, 4 `membership_roles`, 3 `establishment_memberships`, 1 grant SaaS, 1 producto y 1 tanda; 0 órdenes y 0 pagos. La identidad preexistente no se tocó.
+- Suite completa del árbol local (4 dic., 12:42): **193 passed, 46 skipped, 1 warning en 18.95 s**. Se ejecutó desde un directorio temporal, con URLs PostgreSQL ficticias y sin cargar `.env`; los 46 skips requieren configuración PostgreSQL aislada.
+- Suite completa en PostgreSQL aislado (4 dic., runner `unifood-phase12-rls-20261204-r3`): **238 passed, 1 skipped, 1 warning en 35.77 s**. `alembic_version` se consultó en solo lectura y confirmó `0014_phase12_reporting`; el hash de `dashboards.py` coincidió entre el checkout y la imagen. El volumen exclusivo r3 quedó preservado y los contenedores terminaron detenidos.
+- Diagnóstico de r2: la imagen se creó a las 12:35:44 y `dashboards.py` se guardó a las 12:35:51; el runner contenía una copia anterior. Al reconstruir r3 desde el checkout actual, las dos aserciones de navegación y la suite completa pasaron; no se cambiaron para ocultar el fallo.
 - Pruebas focalizadas de paneles/RBAC/servicio: **29 passed, 1 warning** en clon PostgreSQL. Cubren páginas por perfil, derivación, selección de contexto, rechazo de rutas/acciones ajenas y reglas de servicio; el smoke HTTP real dio 401 a las rutas protegidas sin sesión.
-- Prueba focalizada del checkout/API: **2 passed, 1 warning**. `node --check`, `compileall`, `docker compose config --quiet` y Ruff selectivo de reglas `F` en los archivos revisados finalizaron correctamente en la verificación previa.
-- Ruff global: **513 hallazgos**: 427 E501, 51 B008, 25 I001, 9 F401 y 1 UP035. Esta deuda sigue pendiente.
-- El Python del host no tiene FastAPI instalado; las suites se ejecutan en el runner Docker con `requirements-dev.txt`.
+- Tests focalizados de KDS, QR, transiciones, RLS/concurrencia y migraciones en PostgreSQL aislado: **89 passed, 1 warning**. `node --check` de ambos JS, `compileall`, `docker compose config --quiet`, `git diff --check` y Ruff selectivo de regla `F` finalizaron correctamente.
+- El escaneo global previo reportó 510 diagnósticos Ruff; la limpieza global no se afirma. La suite aún registra la advertencia `StarletteDeprecationWarning` por `httpx` con `starlette.testclient`.
+- El Python global no tiene FastAPI; el entorno del proyecto `.venv` ejecuta la suite local y `Dockerfile.test` ejecuta la suite PostgreSQL con `requirements-dev.txt`.
 - Las credenciales y claves compartidas durante la configuración deben tratarse como expuestas y rotarse coordinadamente. Cambiar `UNIFOOD_SECRET_KEY` por separado rompe la validación de firmas; exige rekey coordinado de la clave privada de RLS y todos los procesos.
+- `UNIFOOD_DEMO_SEED=false`; no se ejecutó el seed automático de Compose. El bootstrap DEMO explícito se ejecutó una sola vez después del dump. Claves en un archivo DPAPI local con ACL restringido; no hay claves en Markdown.
 
-Ver [informe detallado de auditoría](reports/estado-2026-12-03.md) y [README](README.md).
+Ver [informe actualizado del 4 de diciembre](reports/estado-2026-12-04.md), [informe histórico](reports/estado-2026-12-03.md), [pasos para despliegue y altas](reports/pasos-despliegue-y-registro.md), [acceso a cuentas DEMO](reports/acceso-cuentas-demo.md) y [README](README.md).
 
 ## Matriz breve por fase
 
@@ -27,14 +33,18 @@ Ver [informe detallado de auditoría](reports/estado-2026-12-03.md) y [README](R
 |---|---|---|
 | 0 Auditoría integral | Auditada parcialmente | Recibir APF1/APF2 y completar matriz de trazabilidad |
 | 1 Docker/entorno | Destino PostgreSQL 17 operativo; origen PG16 preservado | Ensayar restauración completa/rollback y documentar RPO/RTO antes del piloto |
-| 2 Identidad/sesiones | Parcial | Alta/invitación de personal, recuperación verificada y cuentas autorizadas con credenciales emitidas de forma segura |
-| 3 Multitenancy/RLS | `0010`/`0011` desplegadas en destino y prueba runtime de claims falsa rechazada | Provisionar datos/personas autorizadas y ejecutar recorrido de aislamiento por dos tenants/establecimientos; conservar la prueba integral en clon |
-| 4 Dashboards | Vistas/endpoints implementados y tests de rol aprobados; activación real bloqueada | Provisionar usuarios autorizados y recorrer cada perfil/contexto real en navegador |
-| 5 Catálogo | Parcial | Reactivación visible, onboarding de personal, permisos/UI probados |
+| 2 Identidad/sesiones | Parcial; seis cuentas DEMO autenticaron y cerraron sesión | Alta/invitación de personal real y recuperación verificada; las claves DPAPI solo son para prueba local |
+| 3 Multitenancy/RLS | `0010`/`0011` y memberships sintéticas en uniFoodBD; privilegios runtime verificados | Recorrido de aislamiento con personas/dos tenants reales; conservar pruebas completas en clon |
+| 4 Dashboards | Login/derivación y dashboard API 200 para seis perfiles DEMO | Recorrer todas las vistas en navegador y probar el padrón real, accesibilidad y contexto múltiple |
+| 5 Catálogo | Fixture DEMO VITUTE con producto/tanda; CRUD existente parcial | Reactivación visible, onboarding real de personal y permisos/UI de negocio |
 | 6 Reservas | Parcial | Validar ventana temporal en función SQL; cubrir worker/ledger/concurrencia en PostgreSQL |
 | 7 Pedidos | Parcial | Comparar canal en replay, añadir acciones UI asistidas/cancelación, completar incidencias |
 | 8 Caja/pagos | Parcial | Completar UI de conciliación/devoluciones y verificar estados tardíos en flujo real |
-| 9–14 | No especificadas | Obtener los prompts/criterios originales; no inventar requisitos |
+| 9 Cocina/KDS | Implementada y desplegada en uniFoodBD/0013 | Probar cola con pedido pagado controlado; recorrido visual accesible/tableta pendiente |
+| 10 Entrega/QR | Implementada y desplegada en uniFoodBD/0013 | Falta recorrido autenticado de emisión/entrega con pedido elegible y prueba de cámara física |
+| 11 | No especificada | Recibir el prompt original |
+| 12 Administración SaaS/reportes | Parcial; reportes/soporte y migración 0014 validados en PostgreSQL aislado r3 | Completar administración de usuarios, roles/permisos, campus y establecimientos; revisar y planificar despliegue separado de 0014 con respaldo |
+| 13–14 | No especificadas | Obtener los prompts originales |
 
 ## Prioridad inmediata
 
@@ -49,22 +59,31 @@ Ver [informe detallado de auditoría](reports/estado-2026-12-03.md) y [README](R
 
 ### P1 — Bloqueos de uso por perfiles/flujo
 
-- [ ] Diseñar alta inicial segura de administrador/tenants y provisión/invitación de personal; no crear roles por SQL manual no auditado.
-- [ ] Completar el [padrón funcional de perfiles](reports/padron-funcional-perfiles.md) con personas reales aprobadas: nombre, correo, perfil, tenant y establecimientos; crear memberships, roles y scopes solo mediante flujo administrativo auditado. No generar cuentas genéricas ni contraseñas inventadas.
+- [x] Implementar KDS de Fase 9: cola FIFO filtrada por pago/establecimiento, acciones de cocina, incidencias, tiempos persistentes, UI adaptable y pruebas PostgreSQL/RLS/concurrencia.
+- [x] Implementar Fase 10: credencial privada aleatoria con hash SHA-256, expiración, uso único, autorización por canal/establecimiento, auditoría sin token, QR con cámara y alternativa manual; pruebas aisladas cubren validez, expiración, duplicados y concurrencia.
+- [x] Revalidar backup/destino, aplicar `0013_pickup_credential_lifecycle`, reconstruir API/worker sin iniciar PG16 y verificar conexión a `uniFoodBD`, health/recursos estáticos y rechazo 401 sin sesión.
+- [x] Provisionar una vez el fixture DEMO local después del dump validado; probar login/redirect/dashboard/logout para estudiante, caja, cocina, entrega, tenant-admin y SaaS. Credenciales protegidas con DPAPI; no repetir el bootstrap.
+- [ ] Completar recorrido KDS visual autenticado con cocina DEMO y un pedido/pago sintético controlado; usar la cola vacía actual como limitación, no crear pagos como si fueran reales.
+- [ ] Diseñar alta inicial segura de personas reales, validación de correo e invitación/recuperación; no asignar privilegios reales a los usuarios DEMO ni crear roles por SQL manual.
+- [ ] Para un piloto real, recibir padrón nominal, tenant/establecimiento exacto, aprobadores y autorización SaaS; no se recibieron identidades reales.
 - [ ] Completar recuperación de contraseña solo con verificación real de correo; no simular proveedor.
 - [ ] Validar dentro de la función de reserva que la tanda está vigente por fecha/hora y establecimiento.
 - [ ] Asegurar que la idempotencia compara canal y payload relevante al reproducir pedidos digitales/asistidos.
 - [ ] Añadir a la interfaz de caja creación asistida/cancelación; completar conciliación, rechazo y solicitudes de devolución visibles y trazables.
 - [ ] Añadir UI para reactivar categorías, productos y tandas desactivadas, respetando permisos.
-- [ ] Completar estados/acciones de incidencias y desplegador de Transactional Outbox con idempotencia, reintentos y vista de fallos.
+- [x] Añadir consulta/paginación y resolución/reapertura auditadas de incidencias en Fase 12; validado en PostgreSQL aislado r3. El despliegue de 0014 sigue pendiente y debe planificarse con respaldo. El desplegador de Transactional Outbox con idempotencia, reintentos y vista de fallos sigue pendiente.
 
 ### P2 — Validación y preparación del piloto
 
 - [ ] Recorrido real con navegador de registro, login, selector, catálogo, checkout, caja, cocina, entrega y administración; revisar responsive, teclado, lectores de pantalla y WCAG 2.2 AA.
-- [ ] Probar reemisión/asistencia de credencial de recojo cuando se pierde la respuesta inicial, sin volver a revelar credenciales en seguimiento.
-- [ ] Resolver los 513 hallazgos Ruff con cambios pequeños y pruebas; actualizar dependencia/test harness para la advertencia Starlette/httpx.
+- [ ] Probar visualmente reemisión QR y cámara en navegador/dispositivo; código, CSS y recursos HTTP están verificados, pero no se comprobaron permisos de cámara, compatibilidad real de `BarcodeDetector` ni controles táctiles físicos.
+- [ ] Probar reemisión/asistencia de credencial ante pérdida de respuesta sin volver a revelarla en seguimiento y sin crear pagos sintéticos.
+- [x] Implementar y probar reportes filtrables/CSV protegido y el centro SaaS de soporte/auditoría: suite local 193 passed/46 skipped; runner PostgreSQL aislado 238 passed/1 skipped y revisión 0014 confirmada; ambos JS pasan `node --check`.
+- [x] Ejecutar migraciones/RLS en PostgreSQL aislado r3; `alembic_version=0014_phase12_reporting`. La migración solo se aplicó al clon de pruebas, nunca a `uniFoodBD`.
+- [ ] Completar las superficies restantes de Fase 12: administración de campus/concesionarios/establecimientos, usuarios operativos, roles/permisos y catálogo/disponibilidad desde paneles, con pruebas y auditoría.
+- [ ] Resolver los 510 diagnósticos Ruff con cambios pequeños y pruebas; actualizar dependencia/test harness para la advertencia Starlette/httpx.
 - [ ] Ejecutar carga acordada (1 000 sesiones, 120 solicitudes/s, p95 ≤2 s), pruebas de reconexión y restauración con métricas; medir RPO/RTO y disponibilidad en vez de afirmarlos.
-- [ ] Recibir fases 9–14 y artefactos APF1/APF2/WP01–WP06/T0–T1; mapear criterios antes de aceptar alcance adicional.
+- [ ] Recibir criterios de fases 11, 13 y 14 y artefactos APF1/APF2/WP01–WP06/T0–T1; completar/validar la matriz de trazabilidad antes de aceptar alcance adicional.
 
 ## Operación local segura
 
@@ -75,24 +94,16 @@ Ver [informe detallado de auditoría](reports/estado-2026-12-03.md) y [README](R
 - No ejecutar `docker compose down -v` ni borrar `unifood_pgdata`. El PostgreSQL 17 destino corre como servicio local de Windows, fuera del volumen Docker de PostgreSQL 16.
 - API/worker en Compose usan la URL de contenedor configurada en `.env` para llegar a `host.docker.internal:5432`; Python en Windows usa la URL host `127.0.0.1:5432`. No imprimir ni compartir `.env`.
 
-## Ejecutar pruebas PostgreSQL aisladas
+## Pruebas PostgreSQL aisladas
 
-```powershell
-docker compose -p unifood-rls-audit -f docker-compose.yml -f docker-compose.test.yml run --build --rm rls-tests
-```
-
-Después, detener el clon sin eliminar su volumen:
-
-```powershell
-docker compose -p unifood-rls-audit -f docker-compose.yml -f docker-compose.test.yml stop postgres
-```
-
-El clon usa un proyecto/volumen distintos, fuerza `UNIFOOD_DEMO_SEED=false` y alcanza `0011_fail_closed_rls_claims`. El último recorrido completo dio 185 pasadas, 1 omitida y 1 warning. No correr contra el servicio Compose operativo ni contra datos de personas.
+- Validación final: proyecto `unifood-phase12-rls-20261204-r3`; **238 passed, 1 skipped, 1 warning**. `alembic_version` devolvió `0014_phase12_reporting`.
+- Los contenedores r3 quedaron detenidos y el volumen `unifood-phase12-rls-20261204-r3_unifood_pgdata` se conserva. No se ejecutó `down -v` ni se borraron volúmenes.
+- En nuevas corridas, usar un nombre de proyecto nuevo, credenciales aleatorias efímeras y un `--env-file` temporal explícito; mantener `UNIFOOD_DEMO_SEED=false`. No leer `.env`, no reutilizar credenciales temporales y nunca apuntar las pruebas a `uniFoodBD`.
 
 ## Acceso actual
 
-- Catálogo y registro de estudiante: `http://127.0.0.1:8000/` y `/login`. La portada, health y consultas públicas de catálogo responden HTTP 200.
-- Paneles con ruta prevista en el código: `/student/dashboard`, `/cashier/dashboard`, `/kitchen/dashboard`, `/delivery/dashboard`, `/business/dashboard`, `/platform/dashboard`, `/context/select`.
-- No hay credenciales verificadas de perfiles staff. La base tiene 0 memberships, roles asociados o grants SaaS; el registro público solo crea una identidad de estudiante, no perfiles de personal. Una ruta escrita manualmente no concede permisos.
-- No se debe inventar ni compartir una credencial. Para dar de alta cada perfil hacen falta personas, correos, tenant y establecimientos autorizados.
+- Catálogo y login: `http://127.0.0.1:8000/` y `/login`; la API de health respondió 200. El registro público crea solo una identidad de estudiante.
+- Paneles: `/student/dashboard`, `/cashier/dashboard`, `/kitchen/dashboard`, `/delivery/dashboard`, `/business/dashboard`, `/platform/dashboard`, `/context/select`. Fase 10: emitir con `POST /api/v1/orders/{order_id}/pickup-credential` y validar/consumir con `POST /api/v1/dashboard/orders/{order_id}/delivery`.
+- Las cuentas `demo.*@unifood.com` son sintéticas y solo existen en esta DB de prueba. Sus claves están cifradas en [`backups/unifood-demo-credentials-20261204.dpapi`](backups/unifood-demo-credentials-20261204.dpapi); sigue la [guía local de descifrado](reports/acceso-cuentas-demo.md). Los buzones no fueron verificados.
+- Para cuentas reales hacen falta personas, correos institucionales individuales, tenant y establecimientos autorizados. El fixture DEMO no reemplaza ese padrón; una ruta escrita manualmente no concede permisos.
 - No leer ni compartir `.env`, hashes, contraseñas, tokens de sesión ni credenciales de recojo.

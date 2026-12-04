@@ -38,35 +38,38 @@ from unifood.persistence.models import Role as RoleRecord
 from unifood.processor.authentication import hash_password
 
 TARGET_DATABASE = "uniFoodBD"
-REQUIRED_ALEMBIC_REVISION = "0011_fail_closed_rls_claims"
-BOOTSTRAP_ID = "unifood-demo-roster-20261203-2116"
-TENANT_NAME = "DEMO Concesionario UniFood 20261203-2116"
-CAMPUS_CODE = "demo-campus-20261203-2116"
-CAMPUS_NAME = "DEMO Campus UniFood 20261203-2116"
-ESTABLISHMENT_SLUG = "demo-cafeteria-20261203-2116"
-ESTABLISHMENT_NAME = "DEMO Cafetería UniFood 20261203-2116"
-CATEGORY_NAME = "DEMO Pruebas 20261203-2116"
-PRODUCT_NAME = "DEMO Producto de prueba 20261203-2116"
-BATCH_NAME = "DEMO Tanda 7 días 20261203-2116"
+REQUIRED_ALEMBIC_REVISION = "0013_pickup_credential_lifecycle"
+SUPPORTED_ALEMBIC_REVISIONS = frozenset(
+    {REQUIRED_ALEMBIC_REVISION, "0014_phase12_reporting"}
+)
+BOOTSTRAP_ID = "unifood-demo-roster-20261204-1054-utp-vitu"
+TENANT_NAME = "VITUTE"
+CAMPUS_CODE = "UTP-TRUJILLO"
+CAMPUS_NAME = "Universidad Tecnológica del Perú – Sede Trujillo"
+ESTABLISHMENT_SLUG = "cafeteria-universidad-trujillo"
+ESTABLISHMENT_NAME = "Cafetería VITUTE"
+CATEGORY_NAME = "DEMO Categoría de prueba"
+PRODUCT_NAME = "DEMO Producto de prueba"
+BATCH_NAME = "DEMO Tanda de prueba 7 días"
 SAAS_PERMISSIONS = frozenset(
     {"tenants:manage", "campuses:manage", "support:manage", "metrics:read"}
 )
 
 DEMO_EMAILS = {
-    "student": "demo.estudiante.20261203-2116@example.com",
-    "cashier": "demo.caja.20261203-2116@example.com",
-    "kitchen": "demo.cocina.20261203-2116@example.com",
-    "delivery": "demo.entrega.20261203-2116@example.com",
-    "tenant_admin": "demo.admin.negocio.20261203-2116@example.com",
-    "saas_admin": "demo.admin.saas.20261203-2116@example.com",
+    "student": "demo.estudiante@unifood.com",
+    "cashier": "demo.caja@unifood.com",
+    "kitchen": "demo.cocina@unifood.com",
+    "delivery": "demo.entrega@unifood.com",
+    "tenant_admin": "demo.negocio@unifood.com",
+    "saas_admin": "demo.saas@unifood.com",
 }
 DEMO_DISPLAY_NAMES = {
-    "student": "DEMO Estudiante",
-    "cashier": "DEMO Caja",
-    "kitchen": "DEMO Cocina",
-    "delivery": "DEMO Entrega",
-    "tenant_admin": "DEMO Administrador Concesionario",
-    "saas_admin": "DEMO Administrador SaaS",
+    "student": "Estudiante Demo",
+    "cashier": "Operador de Caja Demo",
+    "kitchen": "Operador de Cocina Demo",
+    "delivery": "Personal de Entrega Demo",
+    "tenant_admin": "Administrador de Negocio Demo",
+    "saas_admin": "Administrador de Plataforma Demo",
 }
 
 _BATCH_START = datetime(2026, 12, 4, 2, 0, tzinfo=UTC)
@@ -129,9 +132,9 @@ def _verify_live_postgres_context(
     revision = executor.execute(
         text("SELECT version_num FROM alembic_version")
     ).scalar_one_or_none()
-    if revision != REQUIRED_ALEMBIC_REVISION:
+    if revision not in SUPPORTED_ALEMBIC_REVISIONS:
         raise DemoBootstrapSafetyError(
-            "La revisión Alembic real no es la exigida para provisionar."
+            "La revisión Alembic real no está admitida para provisionar."
         )
     return has_live_privilege
 
@@ -243,10 +246,11 @@ def provision_demo_roster(
             slug=ESTABLISHMENT_SLUG,
             name=ESTABLISHMENT_NAME,
             description=(
-                "Establecimiento sintético para pruebas locales; "
-                "no representa un negocio real."
+                "DEMO para pruebas locales; identificador externo TRUX-CAF-VITUTE; "
+                "ubicación interna y horario pendientes de validación. "
+                "No utilizar como dato operativo real."
             ),
-            address="Campus DEMO UniFood",
+            address="Universidad Tecnológica del Perú – Sede Trujillo (DEMO; ubicación interna pendiente)",
             opening_hours={},
             is_active=True,
         )
@@ -401,8 +405,12 @@ def provision_demo_roster(
                 entity_id=BOOTSTRAP_ID,
                 details={
                     "campus_id": str(campus_id),
+                    "campus_code": CAMPUS_CODE,
                     "tenant_id": str(tenant_id),
+                    "tenant_code": "TENANT-UTP-TRUJILLO",
                     "establishment_id": str(establishment_id),
+                    "establishment_code": "TRUX-CAF-VITUTE",
+                    "demo_only": True,
                     "profile_count": len(DEMO_EMAILS),
                     "membership_count": len(memberships),
                     "scoped_staff_count": 3,

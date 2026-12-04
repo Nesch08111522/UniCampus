@@ -34,6 +34,24 @@ const STATUS_LABELS = {
   cancelled: "Cancelado",
   expired: "Vencido",
 };
+const KITCHEN_STATUS_LABELS = {
+  enabled: "Por iniciar",
+  in_preparation: "En preparación",
+  ready: "Listo",
+};
+const INCIDENT_CATEGORY_LABELS = {
+  missing_item: "Producto faltante",
+  product_quality: "Calidad del producto",
+  service_delay: "Demora en el servicio",
+  payment: "Incidencia de pago",
+  other: "Otra incidencia",
+};
+const INCIDENT_PRIORITY_LABELS = {
+  low: "Baja",
+  medium: "Media",
+  high: "Alta",
+  critical: "Crítica",
+};
 const PAYMENT_LABELS = {
   pending: "Pago pendiente",
   confirmed: "Pago confirmado",
@@ -50,6 +68,7 @@ const PAYMENT_METHODS = [
 
 const state = { role: null, loading: false, csrf: null };
 const el = (id) => document.getElementById(id);
+let stopActiveCamera = null;
 
 function node(tag, className, text) {
   const result = document.createElement(tag);
@@ -80,6 +99,14 @@ function formatDate(value) {
     timeStyle: "short",
     timeZone: "America/Lima",
   }).format(date);
+}
+
+function formatWait(seconds) {
+  const total = Math.max(0, Math.floor(Number(seconds) || 0));
+  const minutes = Math.floor(total / 60);
+  const remainder = total % 60;
+  if (minutes === 0) return `${remainder} s`;
+  return remainder === 0 ? `${minutes} min` : `${minutes} min ${remainder} s`;
 }
 
 function setFeedback(message, kind = "info") {
@@ -391,30 +418,184 @@ function addKitchenAction(card, order) {
 }
 
 function addDeliveryAction(card, order) {
-  if (order.status !== "ready") return;
+  if (order.status !== "ready" || order.payment_status !== "confirmed") return;
   const form = node("form", "order-action-form delivery-action");
+  form.dataset.scanning = "false";
   const label = node("label", "field-group action-field", "Credencial privada de recojo");
   const input = node("input", "");
   input.type = "password";
-  input.autocomplete = "one-time-code";
+  input.autocomplete = "off";
+  input.inputMode = "text";
   input.required = true;
-  input.minLength = 12;
-  input.maxLength = 256;
+  input.minLength = 43;
+  input.maxLength = 43;
+  input.pattern = "[A-Za-z0-9_-]{43}";
+  input.title = "La credencial privada es un token de 43 caracteres; el código público no sirve para validar la entrega.";
   input.setAttribute("aria-label", `Credencial privada del pedido ${order.public_code}`);
   label.append(input);
-  const note = node("p", "helper-copy", "La credencial se envía para esta validación y no se guarda ni se muestra en el tablero.");
+  const camera = node("video", "delivery-camera");
+  camera.autoplay = true;
+  camera.playsInline = true;
+  camera.muted = true;
+  camera.hidden = true;
+  camera.setAttribute("aria-label", "Vista previa de cámara para escanear el QR privado");
+  const scanStatus = node("p", "helper-copy delivery-scan-status", "Puedes escribir la credencial privada o escanear el QR con la cámara.");
+  scanStatus.setAttribute("role", "status");
+  scanStatus.setAttribute("aria-live", "polite");
+  const scanControls = node("div", "delivery-scan-controls");
+  const scanButton = node("button", "button button-outline button-wide", "Escanear QR");
+  scanButton.type = "button";
+  const stopButton = node("button", "button button-outline button-wide", "Detener cámara");
+  stopButton.type = "button";
+  stopButton.hidden = true;
+  scanControls.append(scanButton, stopButton);
+  const note = node("p", "helper-copy", "Código público: no sirve para validar la entrega. La credencial privada se transmite solo para esta operación y no se guarda en el tablero.");
   const button = node("button", "button button-primary button-wide", "Validar y registrar entrega");
   button.type = "submit";
-  form.append(label, note, button);
+  let mediaStream = null;
+  let animationFrame = 0;
+  let scanning = false;
+  const credentialPattern = /^[A-Za-z0-9_-]{43}$/;
+  const stopCamera = () => {
+    scanning = false;
+    form.dataset.scanning = "false";
+    if (animationFrame) window.cancelAnimationFrame(animationFrame);
+    animationFrame = 0;
+    if (mediaStream) {
+      for (const track of mediaStream.getTracks()) track.stop();
+      mediaStream = null;
+    }
+    camera.pause();
+    camera.srcObject = null;
+    camera.hidden = true;
+    stopButton.hidden = true;
+    scanButton.disabled = false;
+    if (stopActiveCamera === stopCamera) stopActiveCamera = null;
+  };
+  scanButton.addEventListener("click", async () => {
+    if (scanning) return;
+    if (!("BarcodeDetector" in window) || !navigator.mediaDevices?.getUserMedia) {
+      scanStatus.textContent = "Este navegador no ofrece escaneo QR por cámara. Escribe la credencial privada; el código público no sirve para validar la entrega.";
+      input.focus();
+      return;
+    }
+    scanButton.disabled = true;
+    scanStatus.textContent = "Solicitando permiso de cámara…";
+    try {
+      const detector = new window.BarcodeDetector({ formats: ["qr_code"] });
+      mediaStream = await navigator.mediaDevices.getUserMedia({
+        audio: false,
+        video: { facingMode: { ideal: "environment" } },
+      });
+      scanning = true;
+      form.dataset.scanning = "true";
+      camera.srcObject = mediaStream;
+      camera.hidden = false;
+      stopButton.hidden = false;
+      stopActiveCamera = stopCamera;
+      await camera.play();
+      scanStatus.textContent = "Cámara activa. Enfoca el QR privado; el código público no sirve para validar la entrega.";
+      const scanFrame = async () => {
+        if (!scanning) return;
+        try {
+          if (camera.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA) {
+            const matches = await detector.detect(camera);
+            if (!scanning) return;
+            const rawValue = matches.find((match) => match.rawValue)?.rawValue;
+            if (rawValue) {
+              const credential = String(rawValue).trim();
+              stopCamera();
+              if (credentialPattern.test(credential)) {
+                input.value = credential;
+                scanStatus.textContent = "QR privado leído. Verifica el pedido y pulsa ‘Validar y registrar entrega’.";
+                input.focus();
+              } else {
+                scanStatus.textContent = "El QR leído no es una credencial privada válida; el código público no sirve para validar la entrega.";
+              }
+              return;
+            }
+          }
+        } catch {
+          stopCamera();
+          scanStatus.textContent = "No se pudo leer el QR. Puedes escribir la credencial privada manualmente.";
+          return;
+        }
+        if (scanning) animationFrame = window.requestAnimationFrame(scanFrame);
+      };
+      animationFrame = window.requestAnimationFrame(scanFrame);
+    } catch (error) {
+      stopCamera();
+      scanStatus.textContent = error?.name === "NotAllowedError"
+        ? "No se concedió permiso de cámara. Puedes escribir la credencial privada manualmente."
+        : "No se pudo iniciar la cámara en este dispositivo. Puedes escribir la credencial privada manualmente.";
+    } finally {
+      scanButton.disabled = false;
+    }
+  });
+  stopButton.addEventListener("click", () => {
+    stopCamera();
+    scanStatus.textContent = "Cámara detenida. Puedes escribir la credencial privada o volver a escanear.";
+  });
+  form.append(label, scanControls, camera, scanStatus, note, button);
   form.addEventListener("submit", async (event) => {
     event.preventDefault();
     if (!form.reportValidity()) return;
+    stopCamera();
     button.disabled = true;
-    const credential = input.value;
-    input.value = "";
-    await postOrderAction(`/dashboard/orders/${encodeURIComponent(order.id)}/delivery`, { credential }, button);
+    const credential = input.value.trim();
+    const completed = await postOrderAction(`/dashboard/orders/${encodeURIComponent(order.id)}/delivery`, { credential }, button);
+    input.value = completed ? "" : credential;
   });
   card.append(form);
+}
+
+function addAssistedPickupCredentialAction(card, order) {
+  if (order.channel !== "assisted" || order.status !== "ready" || order.payment_status !== "confirmed") return;
+  const button = node("button", "button button-outline button-wide", "Emitir QR privado de recojo asistido");
+  button.type = "button";
+  const panel = node("section", "assisted-pickup-credential");
+  panel.hidden = true;
+  panel.dataset.visible = "false";
+  panel.setAttribute("aria-label", `Credencial privada de recojo para pedido ${order.public_code}`);
+  const note = node("p", "helper-copy", "Entrega este QR directamente al cliente; el código público no sirve para validar la entrega. Emitir otra credencial invalidará la anterior.");
+  const image = node("img", "pickup-qr-image");
+  image.alt = "Código QR privado de recojo";
+  const code = node("code", "");
+  const expires = node("p", "helper-copy");
+  const close = node("button", "button button-outline button-wide", "Ocultar y borrar credencial de esta vista");
+  close.type = "button";
+  close.addEventListener("click", () => {
+    panel.hidden = true;
+    panel.dataset.visible = "false";
+    image.removeAttribute("src");
+    code.textContent = "";
+    expires.textContent = "";
+    loadDashboard({ silent: true });
+  });
+  panel.append(note, image, code, expires, close);
+  button.addEventListener("click", async () => {
+    if (!window.confirm("Emitir una credencial nueva invalidará cualquier QR anterior de este pedido. ¿Quieres continuar?")) return;
+    button.disabled = true;
+    try {
+      const response = await fetch(`${API}/orders/${encodeURIComponent(order.id)}/pickup-credential`, {
+        method: "POST",
+        credentials: "same-origin",
+        headers: { "X-CSRF-Token": state.csrf || csrfCookie() },
+      });
+      const result = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(result.detail || `No se pudo emitir el QR (HTTP ${response.status}).`);
+      image.src = result.qr_data_url;
+      code.textContent = result.credential;
+      expires.textContent = `Vence: ${formatDate(result.expires_at)}`;
+      panel.hidden = false;
+      panel.dataset.visible = "true";
+    } catch (error) {
+      setFeedback(error.message || "No se pudo emitir la credencial privada.", "warning");
+    } finally {
+      button.disabled = false;
+    }
+  });
+  card.append(button, panel);
 }
 
 function addOperationalOrderDetail(card, order) {
@@ -558,7 +739,109 @@ function addOrderIncidentAction(card, order) {
   card.append(toggle, form);
 }
 
+function renderKitchenOrders(summary) {
+  const container = el("dashboard-orders");
+  container.replaceChildren();
+  const orders = Array.isArray(summary.orders) ? summary.orders : [];
+  el("work-count").textContent = String(orders.length);
+  el("work-count").setAttribute("aria-label", `${orders.length} ${orders.length === 1 ? "pedido" : "pedidos"} en la cola`);
+
+  if (orders.length === 0) {
+    container.append(node(
+      "p",
+      "empty-state kitchen-empty",
+      "No hay pedidos pagados pendientes de preparación en este establecimiento.",
+    ));
+    container.setAttribute("aria-busy", "false");
+    return;
+  }
+
+  for (const order of orders) {
+    const card = node("article", "work-card kitchen-ticket");
+    card.dataset.status = order.status || "unknown";
+    const heading = node("div", "work-card-heading kitchen-ticket-heading");
+    heading.append(node("h3", "work-order-code", `Pedido ${order.public_code || "—"}`));
+    const status = node(
+      "span",
+      `status-pill kitchen-status status-${order.status || "unknown"}`,
+      KITCHEN_STATUS_LABELS[order.status] || "Estado no disponible",
+    );
+    heading.append(status);
+    card.append(heading);
+
+    const facts = node("div", "kitchen-ticket-facts");
+    const batches = Array.isArray(order.batch_names) ? order.batch_names.filter(Boolean) : [];
+    facts.append(node(
+      "span",
+      "kitchen-batch",
+      batches.length ? `Tanda: ${batches.join(", ")}` : "Tanda no identificada",
+    ));
+    const wait = node("strong", "kitchen-wait", `Espera ${formatWait(order.waiting_seconds)}`);
+    wait.setAttribute("aria-label", `Tiempo de espera: ${formatWait(order.waiting_seconds)}`);
+    facts.append(wait);
+    card.append(facts);
+
+    const timeline = node("dl", "kitchen-timeline");
+    for (const [label, value] of [
+      ["Registrado", formatDate(order.created_at)],
+      ["Inicio de preparación", order.preparation_started_at ? formatDate(order.preparation_started_at) : "Aún no inicia"],
+      ["Listo", order.ready_at ? formatDate(order.ready_at) : "Pendiente"],
+    ]) {
+      timeline.append(node("dt", "", label), node("dd", "", value));
+    }
+    card.append(timeline);
+
+    const lines = node("ul", "kitchen-order-lines");
+    for (const line of order.lines || []) {
+      const item = node("li", "kitchen-order-line");
+      item.append(node("strong", "kitchen-quantity", `${line.quantity} ×`));
+      item.append(node("span", "", line.product_name));
+      if (line.batch_name && batches.length > 1) {
+        item.append(node("span", "kitchen-line-batch", `Tanda: ${line.batch_name}`));
+      }
+      lines.append(item);
+    }
+    if (lines.childElementCount === 0) {
+      lines.append(node("li", "", "El pedido no tiene productos visibles."));
+    }
+    card.append(lines);
+
+    const incidents = Array.isArray(order.incidents) ? order.incidents : [];
+    if (incidents.length > 0) {
+      const incidentPanel = node("section", "kitchen-incidents");
+      incidentPanel.setAttribute("aria-label", `Incidencias abiertas del pedido ${order.public_code}`);
+      incidentPanel.append(node("h4", "", `Incidencias abiertas (${incidents.length})`));
+      const incidentList = node("ul", "kitchen-incident-list");
+      for (const incident of incidents) {
+        const incidentItem = node("li", "kitchen-incident");
+        incidentItem.append(node(
+          "strong",
+          `kitchen-incident-priority priority-${incident.priority || "low"}`,
+          INCIDENT_PRIORITY_LABELS[incident.priority] || "Prioridad no indicada",
+        ));
+        incidentItem.append(node(
+          "span",
+          "",
+          `${INCIDENT_CATEGORY_LABELS[incident.category] || "Incidencia"}: ${incident.description}`,
+        ));
+        incidentList.append(incidentItem);
+      }
+      incidentPanel.append(incidentList);
+      card.append(incidentPanel);
+    }
+
+    addKitchenAction(card, order);
+    addOrderIncidentAction(card, order);
+    container.append(card);
+  }
+  container.setAttribute("aria-busy", "false");
+}
+
 function renderOrders(summary) {
+  if (summary.role === "kitchen") {
+    renderKitchenOrders(summary);
+    return;
+  }
   const container = el("dashboard-orders");
   container.replaceChildren();
   const orders = Array.isArray(summary.orders) ? summary.orders : [];
@@ -608,6 +891,9 @@ function renderOrders(summary) {
 
     if (summary.role === "cashier") addCashierAction(card, order);
     if (["cashier", "tenant_admin", "establishment_admin"].includes(summary.role)) {
+      addAssistedPickupCredentialAction(card, order);
+    }
+    if (["cashier", "tenant_admin", "establishment_admin"].includes(summary.role)) {
       addPaymentHistoryAction(card, order);
       addRefundRequestAction(card, order);
     }
@@ -629,6 +915,14 @@ function renderOrders(summary) {
 
 async function loadDashboard({ silent = false } = {}) {
   if (state.loading || document.visibilityState === "hidden") return;
+  if (silent && document.querySelector(
+    '.delivery-action[data-scanning="true"], .assisted-pickup-credential[data-visible="true"]',
+  )) return;
+  if (!silent && stopActiveCamera) stopActiveCamera();
+  const activeElement = document.activeElement;
+  if (silent && document.body.dataset.role === "kitchen"
+    && el("dashboard-orders").contains(activeElement)
+    && activeElement.matches("input, textarea, select")) return;
   state.loading = true;
   el("refresh-dashboard").disabled = true;
   el("dashboard-metrics").setAttribute("aria-busy", "true");
@@ -645,11 +939,18 @@ async function loadDashboard({ silent = false } = {}) {
       }
       throw new Error(result.detail || `La consulta terminó con HTTP ${response.status}.`);
     }
+    if (document.querySelector(
+      '.delivery-action[data-scanning="true"], .assisted-pickup-credential[data-visible="true"]',
+    )) {
+      el("dashboard-metrics").setAttribute("aria-busy", "false");
+      el("dashboard-orders").setAttribute("aria-busy", "false");
+      return;
+    }
     state.role = result.role;
     renderMetrics(result);
     renderOrders(result);
     el("dashboard-alert").hidden = true;
-    setFeedback(silent ? "Datos actualizados." : "Información operativa cargada desde PostgreSQL.", "success");
+    if (!silent) setFeedback("Información operativa cargada desde PostgreSQL.", "success");
   } catch (error) {
     if (!el("dashboard-alert").hidden) {
       // El mensaje de sesión conserva su enlace de recuperación.
@@ -669,7 +970,7 @@ async function postOrderAction(path, payload, button) {
   if (!token) {
     button.disabled = false;
     setFeedback("No se encontró el token CSRF. Actualiza la página antes de continuar.", "warning");
-    return;
+    return false;
   }
   try {
     const response = await fetch(`${API}${path}`, {
@@ -689,9 +990,11 @@ async function postOrderAction(path, payload, button) {
     }
     setFeedback(result.replayed ? "La solicitud ya había sido procesada; no se duplicó la operación." : "Operación registrada y auditada.", "success");
     await loadDashboard({ silent: true });
+    return true;
   } catch (error) {
     setFeedback(error.message || "No se pudo completar la operación.", "warning");
     button.disabled = false;
+    return false;
   }
 }
 
@@ -729,4 +1032,8 @@ const refreshMilliseconds = document.body.dataset.role === "kitchen" ? 5000 : 15
 window.setInterval(() => loadDashboard({ silent: true }), refreshMilliseconds);
 document.addEventListener("visibilitychange", () => {
   if (document.visibilityState === "visible") loadDashboard({ silent: true });
+  else if (stopActiveCamera) stopActiveCamera();
 });
+window.addEventListener("pagehide", () => {
+  if (stopActiveCamera) stopActiveCamera();
+}, { once: true });

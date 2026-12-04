@@ -35,6 +35,7 @@ from unifood.processor.demo_roster_bootstrap import (
     DEMO_EMAILS,
     DemoBootstrapConflict,
     DemoBootstrapSafetyError,
+    REQUIRED_ALEMBIC_REVISION,
     provision_demo_roster,
 )
 
@@ -83,6 +84,23 @@ def _provision(session: Session, **overrides):
     return provision_demo_roster(session, **args)
 
 
+def test_demo_bootstrap_requires_latest_pickup_credential_revision() -> None:
+    assert REQUIRED_ALEMBIC_REVISION == "0013_pickup_credential_lifecycle"
+
+
+def test_demo_bootstrap_allows_phase12_revision_without_dropping_0013() -> None:
+    from unifood.processor import demo_roster_bootstrap
+
+    supported = getattr(
+        demo_roster_bootstrap,
+        "SUPPORTED_ALEMBIC_REVISIONS",
+        frozenset({REQUIRED_ALEMBIC_REVISION}),
+    )
+    assert supported == frozenset(
+        {"0013_pickup_credential_lifecycle", "0014_phase12_reporting"}
+    )
+
+
 def test_provisions_exact_demo_roster_with_scoped_roles_and_password_hashes(
     bootstrap_session: Session,
 ) -> None:
@@ -94,6 +112,20 @@ def test_provisions_exact_demo_roster_with_scoped_roles_and_password_hashes(
 
     users = {user.email: user for user in bootstrap_session.scalars(select(User)).all()}
     assert set(users) == set(DEMO_EMAILS.values())
+    assert set(users) == {
+        "demo.estudiante@unifood.com",
+        "demo.caja@unifood.com",
+        "demo.cocina@unifood.com",
+        "demo.entrega@unifood.com",
+        "demo.negocio@unifood.com",
+        "demo.saas@unifood.com",
+    }
+    assert users["demo.estudiante@unifood.com"].display_name == "Estudiante Demo"
+    assert users["demo.caja@unifood.com"].display_name == "Operador de Caja Demo"
+    assert users["demo.cocina@unifood.com"].display_name == "Operador de Cocina Demo"
+    assert users["demo.entrega@unifood.com"].display_name == "Personal de Entrega Demo"
+    assert users["demo.negocio@unifood.com"].display_name == "Administrador de Negocio Demo"
+    assert users["demo.saas@unifood.com"].display_name == "Administrador de Plataforma Demo"
     for email, password in result.credentials.items():
         assert verify_password(password, users[email].password_hash)
         assert password != users[email].password_hash
@@ -103,10 +135,14 @@ def test_provisions_exact_demo_roster_with_scoped_roles_and_password_hashes(
     tenant = bootstrap_session.get(Tenant, result.tenant_id)
     campus = bootstrap_session.get(CampusSite, result.campus_id)
     establishment = bootstrap_session.get(Establishment, result.establishment_id)
-    assert tenant is not None and tenant.name == "DEMO Concesionario UniFood 20261203-2116"
-    assert campus is not None and campus.code == "demo-campus-20261203-2116"
+    assert tenant is not None and tenant.name == "VITUTE"
+    assert campus is not None and campus.code == "UTP-TRUJILLO"
+    assert campus.name == "Universidad Tecnológica del Perú – Sede Trujillo"
     assert establishment is not None and establishment.tenant_id == tenant.id
     assert establishment.site_id == campus.id
+    assert establishment.slug == "cafeteria-universidad-trujillo"
+    assert establishment.name == "Cafetería VITUTE"
+    assert "TRUX-CAF-VITUTE" in (establishment.description or "")
 
     assigned = bootstrap_session.execute(
         select(User.email, RoleRecord.code, Membership.tenant_id, Membership.establishment_id)
@@ -151,19 +187,25 @@ def test_provisions_exact_demo_roster_with_scoped_roles_and_password_hashes(
     product = bootstrap_session.scalar(select(Product))
     batch = bootstrap_session.scalar(select(Batch))
     inventory = bootstrap_session.scalar(select(BatchProduct))
-    assert category is not None and category.name == "DEMO Pruebas 20261203-2116"
+    assert category is not None and category.name == "DEMO Categoría de prueba"
     assert (
         product is not None
         and product.price_cents == 1000
         and product.category_id == category.id
     )
-    assert product.name == "DEMO Producto de prueba 20261203-2116"
-    assert batch is not None and batch.name == "DEMO Tanda 7 días 20261203-2116"
+    assert product.name == "DEMO Producto de prueba"
+    assert batch is not None and batch.name == "DEMO Tanda de prueba 7 días"
     assert inventory is not None and inventory.available_quantity == 30
     assert batch.max_orders == 30
     assert inventory.batch_id == batch.id and inventory.product_id == product.id
 
     assert bootstrap_session.scalar(select(func.count()).select_from(AuditEvent)) >= 1
+    bootstrap_audit = bootstrap_session.scalar(
+        select(AuditEvent).where(AuditEvent.action == "demo.bootstrap.completed")
+    )
+    assert bootstrap_audit is not None
+    assert bootstrap_audit.details["tenant_code"] == "TENANT-UTP-TRUJILLO"
+    assert bootstrap_audit.details["establishment_code"] == "TRUX-CAF-VITUTE"
     auth_audit = bootstrap_session.scalars(select(AuthAuditEvent)).all()
     assert any(
         event.action == "authorization.saas_admin.demo_grant_created" for event in auth_audit

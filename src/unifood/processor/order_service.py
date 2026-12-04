@@ -1,9 +1,11 @@
 from __future__ import annotations
 
+import base64
 import hashlib
 import secrets
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
+from io import BytesIO
 from uuid import UUID, uuid4
 
 from sqlalchemy import and_, func, select, text, update
@@ -68,6 +70,13 @@ class OrderCancellationResult:
     id: str
     status: str
     replayed: bool
+
+
+@dataclass(frozen=True)
+class PickupCredentialResult:
+    credential: str
+    qr_data_url: str
+    expires_at: datetime
 
 
 def _expire_due_reservations_sqlite(
@@ -519,7 +528,6 @@ def _create_order(
                 inventory.append((product, batch_product, batch, quantity))
 
             expires_at = now + timedelta(minutes=5)
-            pickup_credential = secrets.token_urlsafe(32)
             order = Order(
                 id=uuid4(),
                 tenant_id=tenant_id,
@@ -529,7 +537,7 @@ def _create_order(
                 status="pending_payment",
                 payment_status="pending",
                 public_code=secrets.token_hex(4).upper(),
-                pickup_token_hash=hashlib.sha256(pickup_credential.encode("utf-8")).hexdigest(),
+                pickup_token_hash=None,
                 idempotency_key=idempotency_key,
                 total_cents=total_cents,
                 reservation_expires_at=expires_at,
@@ -634,7 +642,7 @@ def _create_order(
                 )
             )
             session.flush()
-            return _receipt(order, pickup_credential, replayed=False)
+            return _receipt(order, None, replayed=False)
     except IntegrityError as exc:
         session.rollback()
         try:
@@ -748,3 +756,111 @@ def get_student_order(
                 for line in lines
             ],
         }
+
+
+def issue_pickup_credential(
+    session: Session,
+    *,
+    user_id: UUID,
+    order_id: UUID,
+    tenant_id: UUID | None = None,
+    establishment_id: UUID | None = None,
+) -> PickupCredentialResult:
+    """Issue or rotate a private pickup token for its owner or authorized assisted-order staff."""
+    if (tenant_id is None) != (establishment_id is None):
+        raise OrderNotAvailable
+
+    credential = secrets.token_urlsafe(32)
+    token_hash = hashlib.sha256(credential.encode("utf-8")).hexdigest()
+    expires_at: datetime
+    with session.begin():
+        if tenant_id is None:
+            set_rls_context(session, user_id=user_id)
+            order = session.scalar(
+                select(Order).where(
+                    Order.id == order_id,
+                    Order.user_id == user_id,
+                    Order.channel == "digital",
+                )
+            )
+        else:
+            set_rls_context(
+                session,
+                user_id=user_id,
+                tenant_id=tenant_id,
+                establishment_id=establishment_id,
+            )
+            order = session.scalar(
+                select(Order).where(
+                    Order.id == order_id,
+                    Order.tenant_id == tenant_id,
+                    Order.establishment_id == establishment_id,
+                    Order.channel == "assisted",
+                )
+            )
+
+        if order is None:
+            raise OrderNotAvailable
+        if (
+            order.status != OrderStatus.READY.value
+            or order.payment_status != PaymentStatus.CONFIRMED.value
+            or order.delivered_at is not None
+            or order.pickup_token_used_at is not None
+        ):
+            raise OrderConflict("El pedido debe estar listo y pagado para emitir su credencial de recojo.")
+
+        is_postgresql = session.bind is not None and session.bind.dialect.name == "postgresql"
+        if is_postgresql:
+            expires_at = session.scalar(
+                text(
+                    "SELECT public.unifood_issue_pickup_credential(:order_id, :token_hash)"
+                ),
+                {"order_id": order_id, "token_hash": token_hash},
+            )
+            if expires_at is None:
+                raise OrderConflict("El pedido cambió de estado; actualiza el seguimiento e inténtalo de nuevo.")
+            if expires_at.tzinfo is None:
+                expires_at = expires_at.replace(tzinfo=UTC)
+            else:
+                expires_at = expires_at.astimezone(UTC)
+        else:
+            now = datetime.now(UTC)
+            expires_at = now + timedelta(minutes=30)
+            order.pickup_token_hash = token_hash
+            order.pickup_credential_expires_at = expires_at
+            order.pickup_token_used_at = None
+            order.updated_at = now
+            session.flush()
+            session.add(
+                AuditEvent(
+                    tenant_id=order.tenant_id,
+                    actor_user_id=user_id,
+                    action="pickup.credential_issued",
+                    entity_type="order",
+                    entity_id=str(order.id),
+                    details={"expires_at": expires_at.isoformat()},
+                )
+            )
+            session.add(
+                OutboxEvent(
+                    tenant_id=order.tenant_id,
+                    event_type="pickup.credential_issued",
+                    payload={
+                        "order_id": str(order.id),
+                        "public_code": order.public_code,
+                        "expires_at": expires_at.isoformat(),
+                    },
+                )
+            )
+
+    import qrcode
+
+    image = qrcode.make(credential, box_size=6, border=4)
+    buffer = BytesIO()
+    image.save(buffer, format="PNG")
+    qr_data_url = "data:image/png;base64," + base64.b64encode(buffer.getvalue()).decode("ascii")
+    return PickupCredentialResult(
+        credential=credential,
+        qr_data_url=qr_data_url,
+        expires_at=expires_at,
+    )

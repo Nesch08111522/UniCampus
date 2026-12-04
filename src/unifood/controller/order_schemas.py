@@ -33,6 +33,12 @@ class OrderCreateResponse(BaseModel):
     replayed: bool
 
 
+class PickupCredentialResponse(BaseModel):
+    credential: str
+    qr_data_url: str
+    expires_at: datetime
+
+
 class OrderLineView(BaseModel):
     product_name: str
     quantity: int

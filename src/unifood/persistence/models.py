@@ -285,6 +285,7 @@ class Batch(Base):
         CheckConstraint("max_orders IS NULL OR max_orders > 0", name="ck_batches_max_orders_positive"),
         CheckConstraint("ends_at > starts_at", name="ck_batches_end_after_start"),
         Index("ix_batches_establishment_window", "tenant_id", "establishment_id", "starts_at"),
+        Index("ix_batches_report_close", "tenant_id", "ends_at", "establishment_id"),
     )
 
     id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid4)
@@ -337,6 +338,14 @@ class Order(Base):
         CheckConstraint("total_cents >= 0", name="ck_orders_total_nonnegative"),
         Index("ix_orders_kds", "tenant_id", "establishment_id", "status", "created_at"),
         Index("ix_orders_customer", "user_id", "created_at"),
+        Index(
+            "ix_orders_report_scope",
+            "tenant_id",
+            "establishment_id",
+            "created_at",
+            "status",
+            "payment_status",
+        ),
     )
 
     id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid4)
@@ -347,7 +356,13 @@ class Order(Base):
     status: Mapped[str] = mapped_column(String(24), nullable=False, default="pending_payment")
     payment_status: Mapped[str] = mapped_column(String(24), nullable=False, default="pending")
     public_code: Mapped[str] = mapped_column(String(12), nullable=False)
-    pickup_token_hash: Mapped[str] = mapped_column(String(64), nullable=False)
+    pickup_token_hash: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    pickup_credential_expires_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    pickup_token_used_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
     idempotency_key: Mapped[str] = mapped_column(String(128), nullable=False)
     total_cents: Mapped[int] = mapped_column(Integer, nullable=False)
     reservation_expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
@@ -357,6 +372,10 @@ class Order(Base):
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.now(), onupdate=func.now()
     )
+    preparation_started_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    ready_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     delivered_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
 
@@ -374,6 +393,8 @@ class OrderLine(Base):
         ),
         CheckConstraint("quantity > 0", name="ck_order_lines_quantity_positive"),
         CheckConstraint("unit_price_cents >= 0", name="ck_order_lines_price_nonnegative"),
+        Index("ix_order_lines_report_order", "tenant_id", "order_id"),
+        Index("ix_order_lines_report_product", "tenant_id", "product_id", "order_id"),
     )
 
     id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid4)
@@ -606,7 +627,10 @@ class AuthAuditEvent(Base):
 
 class AuditEvent(Base):
     __tablename__ = "audit_events"
-    __table_args__ = (Index("ix_audit_events_tenant_time", "tenant_id", "created_at"),)
+    __table_args__ = (
+        Index("ix_audit_events_tenant_time", "tenant_id", "created_at"),
+        Index("ix_audit_events_global_time", "created_at", "action"),
+    )
 
     id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid4)
     tenant_id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), ForeignKey("tenants.id"), nullable=False)
@@ -653,6 +677,7 @@ class OrderIncident(Base):
         ),
         CheckConstraint("status IN ('open', 'resolved')", name="ck_order_incidents_status"),
         Index("ix_order_incidents_order_created", "tenant_id", "order_id", "created_at"),
+        Index("ix_order_incidents_status_created", "tenant_id", "status", "created_at"),
     )
 
     id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid4)

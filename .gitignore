@@ -6,6 +6,7 @@
 # Backups locales pueden contener datos personales; no versionarlos.
 /backups/*.dump
 /backups/*.sql
+/backups/*.dpapi
 
 # Python
 .venv/

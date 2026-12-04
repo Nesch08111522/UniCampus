@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#18332e">
+    <meta name="description" content="Consulta ventas, cantidades, preparación, cancelaciones y excedentes de UniFood Campus.">
+    <title>Reportes de ventas y operación | UniFood Campus</title>
+    <link rel="stylesheet" href="/static/app.css">
+    <script defer src="/static/reports.js"></script>
+  </head>
+  <body class="dashboard-page admin-page reports-page">
+    <a class="skip-link" href="#reports-main">Saltar al contenido</a>
+    <header class="site-header dashboard-header">
+      <a class="brand" href="/catalog" aria-label="UniFood Campus, catálogo">
+        <span class="brand-mark" aria-hidden="true"><span>UF</span></span>
+        <span class="brand-name">UniFood <span>Campus</span></span>
+      </a>
+      <nav class="primary-nav dashboard-top-nav" aria-label="Navegación de reportes">
+        <a id="reports-back-link" href="/business/dashboard">Volver al panel</a>
+        <a href="/catalog">Catálogo público</a>
+      </nav>
+      <div class="session-area"><span id="reports-scope-label" class="session-label">Consultas autorizadas</span></div>
+    </header>
+    <div class="dashboard-layout">
+      <aside class="dashboard-rail" aria-label="Secciones del reporte">
+        <p class="dashboard-rail-label">ANÁLISIS DE OPERACIÓN</p>
+        <p class="dashboard-role-name">Ventas y servicio</p>
+        <nav class="dashboard-nav" aria-label="Navegación secundaria">
+          <a class="dashboard-nav-link" href="#report-filter-form">Filtros</a>
+          <a class="dashboard-nav-link" href="#report-metrics">Indicadores</a>
+          <a class="dashboard-nav-link" href="#report-detail">Detalle por tanda</a>
+        </nav>
+        <p class="dashboard-rail-note">El servidor determina el concesionario o establecimiento visible en cada consulta.</p>
+      </aside>
+      <main id="reports-main" class="dashboard-main">
+        <section class="dashboard-intro" aria-labelledby="reports-title">
+          <div>
+            <p class="eyebrow">Datos de pedidos y tandas</p>
+            <h1 id="reports-title">Reportes de ventas y operación</h1>
+            <p class="dashboard-lede">Filtra el periodo y el alcance para revisar resultados calculados desde los pedidos registrados.</p>
+            <p id="report-period-caption" class="context-caption">Últimos 30 días · hora local de Lima</p>
+          </div>
+          <div class="dashboard-actions">
+            <span id="report-updated-at" class="updated-at">Preparando consulta…</span>
+            <button id="report-export" class="button button-primary" type="button" disabled>Descargar CSV</button>
+          </div>
+        </section>
+
+        <section class="admin-section report-filter-section" aria-labelledby="report-filters-title">
+          <div class="section-heading">
+            <div><p class="eyebrow">Acota los resultados</p><h2 id="report-filters-title">Filtros del reporte</h2></div>
+          </div>
+          <form id="report-filter-form" class="admin-panel report-filter-panel">
+            <div class="report-filter-grid">
+              <div class="field-group"><label for="report-from-date">Desde</label><input id="report-from-date" name="from_date" type="date" required></div>
+              <div class="field-group"><label for="report-to-date">Hasta</label><input id="report-to-date" name="to_date" type="date" required></div>
+              <div class="field-group"><label for="report-establishment">Establecimiento</label><select id="report-establishment" name="establishment_id"><option value="">Todos los permitidos</option></select></div>
+              <div class="field-group"><label for="report-product">Producto</label><select id="report-product" name="product_id"><option value="">Todos los productos</option></select></div>
+              <div class="field-group"><label for="report-order-status">Estado del pedido</label><select id="report-order-status" name="status">
+                <option value="">Todos los estados</option><option value="reserved">Reservado</option><option value="pending_payment">Pendiente de pago</option><option value="enabled">Habilitado</option><option value="in_preparation">En preparación</option><option value="ready">Listo</option><option value="delivered">Entregado</option><option value="cancelled">Cancelado</option><option value="expired">Vencido</option>
+              </select></div>
+              <div class="field-group"><label for="report-payment-status">Estado del pago</label><select id="report-payment-status" name="payment_status">
+                <option value="">Todos los pagos</option><option value="pending">Pendiente</option><option value="confirmed">Confirmado</option><option value="rejected">Rechazado</option><option value="reconciliation">En conciliación</option><option value="refund_pending">Reembolso pendiente</option><option value="refunded">Reembolsado</option>
+              </select></div>
+            </div>
+            <div class="report-filter-actions">
+              <button id="report-apply" class="button button-primary" type="submit">Aplicar filtros</button>
+              <button id="report-reset" class="button button-outline" type="reset">Restablecer fechas y filtros</button>
+              <span id="report-filter-help" class="report-filter-help">El periodo máximo es 366 días. La hora del informe usa America/Lima.</span>
+            </div>
+          </form>
+          <p id="report-feedback" class="form-feedback" role="status" aria-live="polite"></p>
+        </section>
+
+        <section id="report-metrics" class="admin-section" aria-labelledby="report-metrics-title" aria-busy="true">
+          <div class="section-heading">
+            <div><p class="eyebrow">Consulta agregada</p><h2 id="report-metrics-title">Indicadores del periodo</h2></div>
+            <span id="report-scope-caption" class="updated-at">Ámbito autorizado</span>
+          </div>
+          <div id="report-metric-grid" class="report-metric-grid" aria-live="polite">
+            <p class="empty-state">Cargando datos del periodo…</p>
+          </div>
+          <p id="report-definitions" class="report-definitions"></p>
+        </section>
+
+        <section id="report-detail" class="admin-section" aria-labelledby="report-detail-title">
+          <div class="section-heading">
+            <div><p class="eyebrow">Pedidos pagados y no anulados</p><h2 id="report-detail-title">Ventas por establecimiento, tanda y producto</h2></div>
+          </div>
+          <div id="report-detail-message" class="empty-state report-detail-message" role="status" hidden></div>
+          <div class="report-table-wrap" role="region" aria-label="Detalle de ventas por establecimiento, tanda y producto" tabindex="0">
+            <table class="report-table">
+              <caption>Unidades, ventas y pedidos por producto y tanda dentro del filtro seleccionado</caption>
+              <thead><tr><th scope="col">Establecimiento</th><th scope="col">Tanda</th><th scope="col">Producto</th><th scope="col">Unidades</th><th scope="col">Ventas</th><th scope="col">Pedidos</th></tr></thead>
+              <tbody id="report-table-body"><tr><td colspan="6">Los datos aparecerán al aplicar filtros.</td></tr></tbody>
+            </table>
+          </div>
+        </section>
+        <p class="report-privacy-note">La exportación reutiliza los filtros y el ámbito autorizados por el servidor. El excedente corresponde a unidades aún disponibles en tandas cerradas y no equivale a desperdicio.</p>
+      </main>
+    </div>
+    <footer class="site-footer dashboard-footer"><p>UniFood Campus · Reportes operativos</p><p>Las ventas se calculan con subtotales históricos de pedidos con pago confirmado.</p></footer>
+  </body>
+</html>

@@ -4,7 +4,7 @@ from html import escape
 from pathlib import Path
 from typing import Annotated
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import FileResponse, HTMLResponse
 
 from unifood.controller.dependencies import require_access, require_context_access
@@ -25,7 +25,7 @@ _ROLE_TITLES = {
 _ROLE_DESCRIPTIONS = {
     Role.STUDENT: "Revisa tus pedidos recientes y su estado actual.",
     Role.CASHIER: "Consulta los pedidos del establecimiento y registra pagos manuales verificados.",
-    Role.KITCHEN: "Atiende los pedidos habilitados y avanza su preparación.",
+    Role.KITCHEN: "Prepara en orden los pedidos con pago confirmado de este establecimiento.",
     Role.DELIVERY: "Entrega pedidos listos validando la credencial privada una sola vez.",
     Role.TENANT_ADMIN: "Consulta actividad y ventas registradas de tu concesionario.",
     Role.ESTABLISHMENT_ADMIN: "Consulta actividad y ventas registradas de tu establecimiento.",
@@ -41,12 +41,17 @@ def _dashboard_page(principal: AuthenticatedPrincipal) -> HTMLResponse:
     safe_context = escape(
         "Contexto autorizado" if role is not Role.SAAS_ADMIN else "Plataforma"
     )
+    greeting = "Cola de cocina" if role is Role.KITCHEN else f"Hola, {safe_name}"
     switch_context = bool(principal.active_memberships and not principal.saas_admin_granted)
-    work_nav_title = "Mis pedidos" if role is Role.STUDENT else (
+    work_nav_title = "Cola de preparación" if role is Role.KITCHEN else (
+        "Mis pedidos" if role is Role.STUDENT else (
         "Cola de trabajo" if role in {Role.CASHIER, Role.KITCHEN, Role.DELIVERY} else "Actividad"
+        )
     )
-    work_title = "Mis pedidos recientes" if role is Role.STUDENT else (
+    work_title = "Cola de preparación" if role is Role.KITCHEN else (
+        "Mis pedidos recientes" if role is Role.STUDENT else (
         "Pedidos y tareas" if role in {Role.CASHIER, Role.KITCHEN, Role.DELIVERY} else "Actividad reciente"
+        )
     )
     context_link = (
         '<a class="dashboard-nav-link context-switch" href="/context/select">Cambiar de espacio</a>'
@@ -58,6 +63,23 @@ def _dashboard_page(principal: AuthenticatedPrincipal) -> HTMLResponse:
         if role in {Role.TENANT_ADMIN, Role.ESTABLISHMENT_ADMIN}
         else '<a class="dashboard-nav-link" href="/platform/catalog">Campus y concesionarios</a>'
         if role is Role.SAAS_ADMIN
+        else ""
+    )
+    reports_link = (
+        '<a class="dashboard-nav-link" href="/business/reports">Reportes de ventas</a>'
+        if role in {Role.TENANT_ADMIN, Role.ESTABLISHMENT_ADMIN}
+        and principal.has_permission("reports:read")
+        else '<a class="dashboard-nav-link" href="/platform/reports">Reportes globales</a>'
+        if role is Role.SAAS_ADMIN
+        and principal.saas_admin_granted
+        and principal.has_permission("metrics:read")
+        else ""
+    )
+    support_link = (
+        '<a class="dashboard-nav-link" href="/platform/support">Soporte y auditoría</a>'
+        if role is Role.SAAS_ADMIN
+        and principal.saas_admin_granted
+        and principal.has_permission("support:manage")
         else ""
     )
     role_value = escape(role.value, quote=True)
@@ -75,12 +97,12 @@ def _dashboard_page(principal: AuthenticatedPrincipal) -> HTMLResponse:
 <body class="dashboard-page" data-role="{role_value}">
   <a class="skip-link" href="#dashboard-main">Saltar al contenido</a>
   <header class="site-header dashboard-header">
-    <a class="brand" href="/" aria-label="UniFood Campus, inicio">
+    <a class="brand" href="/catalog" aria-label="UniFood Campus, catálogo">
       <span class="brand-mark" aria-hidden="true"><span>UF</span></span>
       <span class="brand-name">UniFood <span>Campus</span></span>
     </a>
     <nav class="primary-nav dashboard-top-nav" aria-label="Navegación de panel">
-      <a href="/">Catálogo</a>
+      <a href="/catalog">Catálogo</a>
       {context_link}
     </nav>
     <div class="session-area">
@@ -96,16 +118,18 @@ def _dashboard_page(principal: AuthenticatedPrincipal) -> HTMLResponse:
         <a class="dashboard-nav-link is-current" href="#overview">Resumen</a>
         <a class="dashboard-nav-link" href="#work">{work_nav_title}</a>
         {administration_link}
+        {reports_link}
+        {support_link}
         {context_link}
-        <a class="dashboard-nav-link" href="/">Volver al catálogo</a>
+        <a class="dashboard-nav-link" href="/catalog">Volver al catálogo</a>
       </nav>
       <p class="dashboard-rail-note">Tus datos se consultan dentro del ámbito autorizado por el servidor.</p>
-    </aside>
+      </aside>
     <main id="dashboard-main" class="dashboard-main">
       <section id="overview" class="dashboard-intro" aria-labelledby="dashboard-title">
         <div>
           <p class="eyebrow">{title} · UniFood Campus</p>
-          <h1 id="dashboard-title">Hola, {safe_name}</h1>
+          <h1 id="dashboard-title">{greeting}</h1>
           <p class="dashboard-lede">{description}</p>
           <p id="active-context" class="context-caption">{safe_context}</p>
         </div>
@@ -215,6 +239,20 @@ def business_catalog_page(
     return FileResponse(page)
 
 
+@router.get("/business/reports", response_class=HTMLResponse)
+def business_reports_page(
+    principal: Annotated[
+        AuthenticatedPrincipal,
+        Depends(require_access(
+            allowed_roles=(Role.TENANT_ADMIN.value, Role.ESTABLISHMENT_ADMIN.value),
+            required_permissions=("reports:read",),
+        )),
+    ],
+) -> FileResponse:
+    page = Path(__file__).resolve().parent.parent / "ui" / "static" / "reports.html"
+    return FileResponse(page)
+
+
 @router.get("/platform/dashboard", response_class=HTMLResponse)
 def platform_dashboard(
     principal: Annotated[
@@ -239,6 +277,38 @@ def platform_catalog_page(
     ],
 ) -> FileResponse:
     page = Path(__file__).resolve().parent.parent / "ui" / "static" / "platform-admin.html"
+    return FileResponse(page)
+
+
+@router.get("/platform/reports", response_class=HTMLResponse)
+def platform_reports_page(
+    principal: Annotated[
+        AuthenticatedPrincipal,
+        Depends(require_access(
+            allowed_roles=(Role.SAAS_ADMIN.value,),
+            required_permissions=("metrics:read",),
+        )),
+    ],
+) -> FileResponse:
+    if not principal.saas_admin_granted:
+        raise HTTPException(status_code=403, detail="Se requiere un grant SaaS activo.")
+    page = Path(__file__).resolve().parent.parent / "ui" / "static" / "reports.html"
+    return FileResponse(page)
+
+
+@router.get("/platform/support", response_class=HTMLResponse)
+def platform_support_page(
+    principal: Annotated[
+        AuthenticatedPrincipal,
+        Depends(require_access(
+            allowed_roles=(Role.SAAS_ADMIN.value,),
+            required_permissions=("support:manage",),
+        )),
+    ],
+) -> FileResponse:
+    if not principal.saas_admin_granted:
+        raise HTTPException(status_code=403, detail="Se requiere un grant SaaS activo.")
+    page = Path(__file__).resolve().parent.parent / "ui" / "static" / "platform-support.html"
     return FileResponse(page)
 
 
@@ -280,7 +350,7 @@ def context_selection_page(
     safe_name = escape(principal.user.display_name)
     cancel_target = principal.redirect_path
     if cancel_target in {"/context/select", "/forbidden"}:
-        cancel_target = "/"
+        cancel_target = "/catalog"
     cancel_href = escape(cancel_target, quote=True)
     content = f"""<!doctype html>
 <html lang="es">
@@ -294,7 +364,7 @@ def context_selection_page(
 <body class="context-page">
   <a class="skip-link" href="#context-main">Saltar al contenido</a>
   <main id="context-main" class="context-card">
-    <a class="brand" href="/" aria-label="UniFood Campus, inicio">
+    <a class="brand" href="/catalog" aria-label="UniFood Campus, catálogo">
       <span class="brand-mark" aria-hidden="true"><span>UF</span></span>
       <span class="brand-name">UniFood <span>Campus</span></span>
     </a>

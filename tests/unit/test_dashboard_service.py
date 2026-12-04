@@ -380,6 +380,279 @@ def test_kitchen_advances_only_authorized_valid_order_state(operational_db):
     assert db.get(Order, order.id).status == "in_preparation"
 
 
+def _kitchen_principal(operational_db):
+    return principal_for(
+        operational_db["cashier"],
+        AccessRole.KITCHEN,
+        tenant_id=operational_db["tenant_a"].id,
+        establishment_id=operational_db["establishment_a"].id,
+    )
+
+
+def test_kitchen_dashboard_excludes_unpaid_and_foreign_establishment_orders(operational_db):
+    db = operational_db["session"]
+    now = operational_db["now"]
+    paid = add_order(
+        db,
+        tenant_id=operational_db["tenant_a"].id,
+        establishment_id=operational_db["establishment_a"].id,
+        user_id=operational_db["student"].id,
+        now=now,
+        status="enabled",
+        payment_status="confirmed",
+    )
+    add_order(
+        db,
+        tenant_id=operational_db["tenant_a"].id,
+        establishment_id=operational_db["establishment_a"].id,
+        user_id=operational_db["student"].id,
+        now=now,
+        status="enabled",
+        payment_status="pending",
+    )
+    add_order(
+        db,
+        tenant_id=operational_db["tenant_a"].id,
+        establishment_id=operational_db["establishment_b"].id,
+        user_id=operational_db["student"].id,
+        now=now,
+        status="enabled",
+        payment_status="confirmed",
+    )
+    db.commit()
+
+    result = get_dashboard_summary(db, _kitchen_principal(operational_db))
+
+    assert [row["id"] for row in result["orders"]] == [str(paid.id)]
+    assert result["metrics"]["new_orders"] == 1
+
+
+def test_kitchen_dashboard_uses_fifo_order_for_paid_tickets(operational_db):
+    db = operational_db["session"]
+    now = operational_db["now"]
+    older = add_order(
+        db,
+        tenant_id=operational_db["tenant_a"].id,
+        establishment_id=operational_db["establishment_a"].id,
+        user_id=operational_db["student"].id,
+        now=now - timedelta(minutes=20),
+        status="enabled",
+        payment_status="confirmed",
+    )
+    newer = add_order(
+        db,
+        tenant_id=operational_db["tenant_a"].id,
+        establishment_id=operational_db["establishment_a"].id,
+        user_id=operational_db["student"].id,
+        now=now - timedelta(minutes=2),
+        status="enabled",
+        payment_status="confirmed",
+    )
+    db.commit()
+
+    result = get_dashboard_summary(db, _kitchen_principal(operational_db))
+
+    assert [row["id"] for row in result["orders"]] == [str(older.id), str(newer.id)]
+
+
+def test_kitchen_dashboard_does_not_expose_payment_or_price_fields(operational_db):
+    db = operational_db["session"]
+    order = add_order(
+        db,
+        tenant_id=operational_db["tenant_a"].id,
+        establishment_id=operational_db["establishment_a"].id,
+        user_id=operational_db["student"].id,
+        now=operational_db["now"],
+        status="enabled",
+        payment_status="confirmed",
+    )
+    db.commit()
+
+    result = get_dashboard_summary(db, _kitchen_principal(operational_db))
+    ticket = next(row for row in result["orders"] if row["id"] == str(order.id))
+
+    assert "total_cents" not in ticket
+    assert "payment_status" not in ticket
+    assert all("unit_price_cents" not in line for line in ticket["lines"])
+
+
+def test_kitchen_ticket_shows_batch_wait_and_open_incident(operational_db):
+    from unifood.persistence.models import Batch, BatchProduct, OrderLine, Product
+    from unifood.processor.dashboard_service import report_order_incident
+
+    db = operational_db["session"]
+    now = operational_db["now"]
+    order = add_order(
+        db,
+        tenant_id=operational_db["tenant_a"].id,
+        establishment_id=operational_db["establishment_a"].id,
+        user_id=operational_db["student"].id,
+        now=now - timedelta(minutes=3),
+        status="enabled",
+        payment_status="confirmed",
+    )
+    batch = Batch(
+        id=uuid4(),
+        tenant_id=order.tenant_id,
+        establishment_id=order.establishment_id,
+        name="Tanda del almuerzo",
+        starts_at=now - timedelta(hours=1),
+        ends_at=now + timedelta(hours=1),
+        is_active=True,
+    )
+    product = Product(
+        id=uuid4(),
+        tenant_id=order.tenant_id,
+        establishment_id=order.establishment_id,
+        name="Sopa de quinua",
+        description="",
+        price_cents=900,
+        is_active=True,
+        is_available=True,
+    )
+    db.add_all([batch, product])
+    db.flush()
+    db.add(BatchProduct(
+        tenant_id=order.tenant_id,
+        batch_id=batch.id,
+        product_id=product.id,
+        available_quantity=8,
+    ))
+    db.flush()
+    db.add(OrderLine(
+        id=uuid4(),
+        tenant_id=order.tenant_id,
+        order_id=order.id,
+        batch_id=batch.id,
+        product_id=product.id,
+        product_name_snapshot=product.name,
+        quantity=2,
+        unit_price_cents=900,
+    ))
+    db.commit()
+
+    report_order_incident(
+        db,
+        _kitchen_principal(operational_db),
+        order.id,
+        category="product_quality",
+        priority="high",
+        description="Revisar temperatura de la sopa.",
+    )
+    result = get_dashboard_summary(db, _kitchen_principal(operational_db))
+    ticket = next(row for row in result["orders"] if row["id"] == str(order.id))
+
+    assert ticket["lines"] == [{
+        "product_name": "Sopa de quinua",
+        "quantity": 2,
+        "batch_name": "Tanda del almuerzo",
+    }]
+    assert ticket["waiting_seconds"] >= 120
+    assert ticket["incidents"][0]["category"] == "product_quality"
+    assert ticket["incidents"][0]["priority"] == "high"
+
+
+def test_kitchen_transition_persists_preparation_and_ready_timestamps(operational_db):
+    db = operational_db["session"]
+    now = operational_db["now"]
+    order = add_order(
+        db,
+        tenant_id=operational_db["tenant_a"].id,
+        establishment_id=operational_db["establishment_a"].id,
+        user_id=operational_db["student"].id,
+        now=now,
+        status="enabled",
+        payment_status="confirmed",
+    )
+    db.add(Reservation(
+        id=uuid4(),
+        tenant_id=order.tenant_id,
+        order_id=order.id,
+        status="active",
+        expires_at=now + timedelta(minutes=5),
+    ))
+    db.commit()
+
+    assert {"preparation_started_at", "ready_at"}.issubset(Order.__table__.columns.keys())
+
+    started = advance_kitchen_order(
+        db, _kitchen_principal(operational_db), order.id, next_status="in_preparation"
+    )
+    ready = advance_kitchen_order(
+        db, _kitchen_principal(operational_db), order.id, next_status="ready"
+    )
+    db.refresh(order)
+
+    assert started["preparation_started_at"] is not None
+    assert ready["ready_at"] is not None
+    assert order.preparation_started_at <= order.ready_at
+
+
+def test_kitchen_cannot_mark_order_ready_after_payment_is_reversed(operational_db):
+    db = operational_db["session"]
+    order = add_order(
+        db,
+        tenant_id=operational_db["tenant_a"].id,
+        establishment_id=operational_db["establishment_a"].id,
+        user_id=operational_db["student"].id,
+        now=operational_db["now"],
+        status="in_preparation",
+        payment_status="reconciliation",
+    )
+    db.commit()
+
+    with pytest.raises(DashboardConflict):
+        advance_kitchen_order(
+            db, _kitchen_principal(operational_db), order.id, next_status="ready"
+        )
+
+    assert db.get(Order, order.id).status == "in_preparation"
+
+
+def test_kitchen_cannot_skip_preparation_and_mark_new_ticket_ready(operational_db):
+    db = operational_db["session"]
+    now = operational_db["now"]
+    order = add_order(
+        db,
+        tenant_id=operational_db["tenant_a"].id,
+        establishment_id=operational_db["establishment_a"].id,
+        user_id=operational_db["student"].id,
+        now=now,
+        status="enabled",
+        payment_status="confirmed",
+    )
+    db.commit()
+
+    with pytest.raises(DashboardConflict):
+        advance_kitchen_order(
+            db, _kitchen_principal(operational_db), order.id, next_status="ready"
+        )
+
+    assert db.get(Order, order.id).status == "enabled"
+
+
+def test_kitchen_cannot_read_financial_operational_order_details(operational_db):
+    from unifood.processor.dashboard_service import (
+        DashboardAuthorizationError,
+        get_operational_order_details,
+    )
+
+    db = operational_db["session"]
+    order = add_order(
+        db,
+        tenant_id=operational_db["tenant_a"].id,
+        establishment_id=operational_db["establishment_a"].id,
+        user_id=operational_db["student"].id,
+        now=operational_db["now"],
+        status="enabled",
+        payment_status="confirmed",
+    )
+    db.commit()
+
+    with pytest.raises(DashboardAuthorizationError):
+        get_operational_order_details(db, _kitchen_principal(operational_db), order.id)
+
+
 def test_delivery_credential_is_validated_once_and_never_returned(operational_db):
     db = operational_db["session"]
     now = operational_db["now"]
@@ -392,6 +665,8 @@ def test_delivery_credential_is_validated_once_and_never_returned(operational_db
         status="ready",
         payment_status="confirmed",
     )
+    order.pickup_credential_expires_at = datetime.now(UTC) + timedelta(minutes=5)
+    order.pickup_token_used_at = None
     db.commit()
     principal = principal_for(
         operational_db["cashier"], AccessRole.DELIVERY,

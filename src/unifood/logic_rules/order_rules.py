@@ -43,13 +43,20 @@ def can_enqueue_for_preparation(
 
 
 def can_validate_pickup(
-    *, order_status: str | OrderStatus, credential_valid: bool, already_delivered: bool
+    *,
+    order_status: str | OrderStatus,
+    credential_valid: bool,
+    already_delivered: bool,
+    credential_unexpired: bool = True,
+    credential_unused: bool = True,
 ) -> bool:
     """Public pickup is a one-time action, and only after preparation is complete."""
     return (
         str(order_status) == OrderStatus.READY.value
         and credential_valid
         and not already_delivered
+        and credential_unexpired
+        and credential_unused
     )
 
 _ALLOWED_TRANSITIONS: dict[OrderStatus, frozenset[OrderStatus]] = {
@@ -105,7 +112,12 @@ def transition_order(
         if payment_value != PaymentStatus.CONFIRMED.value:
             raise ValueError("Se requiere pago confirmado antes de iniciar preparación.")
 
+    if target is OrderStatus.READY and payment_value != PaymentStatus.CONFIRMED.value:
+        raise ValueError("Se requiere pago confirmado para marcar el pedido listo.")
+
     if current is OrderStatus.READY and target is OrderStatus.DELIVERED:
+        if payment_value != PaymentStatus.CONFIRMED.value:
+            raise ValueError("Se requiere pago confirmado para registrar la entrega.")
         if not pickup_credential_valid:
             raise ValueError("Se requiere una credencial de recojo válida.")
 

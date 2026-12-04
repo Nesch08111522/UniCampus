@@ -44,6 +44,9 @@ const state = {
   establishmentId: "",
   lastOrderId: "",
   pickupCredential: null,
+  pickupQrDataUrl: null,
+  pickupCredentialExpiresAt: null,
+  pickupCredentialOrderId: "",
   pendingCheckout: null,
   checkoutInFlight: false,
   authMode: "login",
@@ -318,10 +321,25 @@ function renderSession() {
   renderCart();
 }
 
-function showOrder(order, credential = state.pickupCredential) {
+function clearPickupCredential() {
+  state.pickupCredential = null;
+  state.pickupQrDataUrl = null;
+  state.pickupCredentialExpiresAt = null;
+  state.pickupCredentialOrderId = "";
+  el("pickup-qr").removeAttribute("src");
+  el("pickup-credential").textContent = "";
+  el("pickup-credential-expiry").textContent = "";
+  el("pickup-credential-view").hidden = true;
+}
+
+function showOrder(order) {
   el("order-empty").hidden = true;
   el("order-details").hidden = false;
   el("refresh-order").hidden = false;
+  state.lastOrderId = String(order.id || state.lastOrderId);
+  if (state.pickupCredentialOrderId && state.pickupCredentialOrderId !== state.lastOrderId) {
+    clearPickupCredential();
+  }
   el("public-code").textContent = order.public_code || "—";
   const status = order.status || "";
   el("order-status").textContent = STATUS_LABELS[status] || status || "Estado no disponible";
@@ -334,13 +352,74 @@ function showOrder(order, credential = state.pickupCredential) {
     row.append(element("strong", "", money(line.line_total_cents)));
     lines.append(row);
   }
-  if (credential) {
-    el("credential-panel").hidden = false;
-    el("pickup-credential").textContent = credential;
-    setFeedback("tracking-feedback", "Guarda este código privado. Por seguridad, no se puede recuperar desde el seguimiento después de cerrar o recargar esta pestaña.", "warning");
+  const canIssueCredential = status === "ready" && order.payment_status === "confirmed";
+  el("credential-panel").hidden = !canIssueCredential;
+  el("issue-pickup-credential").hidden = !canIssueCredential;
+  if (!canIssueCredential) clearPickupCredential();
+  const storedExpiry = state.pickupCredentialExpiresAt
+    ? new Date(state.pickupCredentialExpiresAt)
+    : null;
+  const credentialExpired = Boolean(storedExpiry && !Number.isNaN(storedExpiry.getTime())
+    && storedExpiry.getTime() <= Date.now());
+  if (credentialExpired) clearPickupCredential();
+  if (canIssueCredential && state.pickupCredential && state.pickupCredentialOrderId === state.lastOrderId) {
+    el("pickup-qr").src = state.pickupQrDataUrl || "";
+    el("pickup-credential").textContent = state.pickupCredential;
+    const expiresAt = state.pickupCredentialExpiresAt ? new Date(state.pickupCredentialExpiresAt) : null;
+    const formattedExpiry = expiresAt && !Number.isNaN(expiresAt.getTime())
+      ? new Intl.DateTimeFormat("es-PE", {
+        dateStyle: "medium", timeStyle: "short", timeZone: "America/Lima",
+      }).format(expiresAt)
+      : "hora no disponible";
+    el("pickup-credential-expiry").textContent = `Vence: ${formattedExpiry}. Puedes renovar la credencial si expiró.`;
+    el("pickup-credential-view").hidden = false;
+    el("issue-pickup-credential").textContent = "Renovar credencial privada";
+    setFeedback("tracking-feedback", "Muestra este QR al personal de entrega. El código público no sirve para validar la entrega.", "success");
   } else {
-    el("credential-panel").hidden = true;
-    setFeedback("tracking-feedback", "El seguimiento no vuelve a entregar la credencial privada. Si no la guardaste, solicita asistencia al personal del local.", "warning");
+    el("pickup-credential-view").hidden = true;
+    el("issue-pickup-credential").textContent = "Generar credencial privada";
+    if (status === "ready" && order.payment_status !== "confirmed") {
+      setFeedback("tracking-feedback", "El QR requiere que el pedido esté listo y pagado.", "warning");
+    } else if (status === "ready") {
+      setFeedback("tracking-feedback", credentialExpired
+        ? "El QR anterior venció y se ocultó. Genera una credencial nueva para recoger el pedido."
+        : "Tu pedido está listo. Genera aquí el QR privado; el código público no sirve para validar la entrega.", "info");
+    } else if (status === "delivered") {
+      setFeedback("tracking-feedback", "Pedido entregado. La credencial privada quedó invalidada.", "success");
+    } else {
+      setFeedback("tracking-feedback", "La credencial privada estará disponible cuando el pedido esté listo y el pago confirmado.", "info");
+    }
+  }
+}
+
+async function issuePickupCredential() {
+  const orderId = state.lastOrderId;
+  const button = el("issue-pickup-credential");
+  if (!state.user || !orderId || button.disabled) return;
+  if (!window.confirm("Emitir una credencial nueva invalidará cualquier QR anterior de este pedido. ¿Quieres continuar?")) return;
+
+  button.disabled = true;
+  button.textContent = "Generando QR…";
+  setFeedback("tracking-feedback", "Generando una credencial privada de uso limitado…", "info");
+  try {
+    const issued = await api(`/orders/${encodeURIComponent(orderId)}/pickup-credential`, {
+      method: "POST",
+      headers: { "X-CSRF-Token": state.csrfToken || readCookie("unifood_csrf") },
+    });
+    if (state.lastOrderId !== orderId) return;
+    state.pickupCredential = issued.credential;
+    state.pickupQrDataUrl = issued.qr_data_url;
+    state.pickupCredentialExpiresAt = issued.expires_at;
+    state.pickupCredentialOrderId = orderId;
+    const order = await api(`/orders/${encodeURIComponent(orderId)}`);
+    showOrder(order);
+  } catch (error) {
+    setFeedback("tracking-feedback", error.message || "No se pudo emitir la credencial. Actualiza el pedido e inténtalo otra vez.", "warning");
+  } finally {
+    button.disabled = false;
+    if (state.lastOrderId === orderId && !el("credential-panel").hidden) {
+      button.textContent = state.pickupCredential ? "Renovar credencial privada" : "Generar credencial privada";
+    }
   }
 }
 
@@ -349,7 +428,7 @@ async function loadOrder(orderId = state.lastOrderId) {
   setFeedback("tracking-feedback", "Consultando estado…", "info");
   try {
     const order = await api(`/orders/${encodeURIComponent(orderId)}`);
-    showOrder(order, state.pickupCredential);
+    showOrder(order);
   } catch (error) {
     setFeedback("tracking-feedback", error instanceof ApiError && error.status === 404
       ? "No se encontró ese pedido para esta cuenta."
@@ -489,8 +568,8 @@ async function submitPendingCheckout() {
       },
       body: JSON.stringify(pending.payload),
     });
+    clearPickupCredential();
     state.lastOrderId = order.id;
-    state.pickupCredential = order.pickup_credential || null;
     try { sessionStorage.setItem(RECENT_ORDER_KEY, order.id); } catch { /* El seguimiento seguirá activo hasta cerrar esta pestaña. */ }
     state.pendingCheckout = null;
     persistPendingCheckout();
@@ -499,9 +578,9 @@ async function submitPendingCheckout() {
     renderCart();
     renderMenu();
     setFeedback("checkout-status", order.replayed
-      ? "Se recuperó la confirmación anterior. La credencial de recojo solo se entrega en la primera respuesta."
-      : "Reserva confirmada. Revisa el código privado en el seguimiento.", order.replayed ? "warning" : "success");
-    showOrder(order, state.pickupCredential);
+      ? "Se recuperó la confirmación anterior. El QR privado se genera cuando el pedido esté listo y pagado."
+      : "Reserva confirmada. El QR privado aparecerá cuando el pedido esté listo y pagado.", order.replayed ? "warning" : "success");
+    showOrder(order);
     const behavior = globalThis.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth";
     el("my-order").scrollIntoView({ behavior, block: "start" });
   } catch (error) {
@@ -604,7 +683,7 @@ async function logout() {
     await api("/auth/logout", { method: "POST", headers: { "X-CSRF-Token": csrf } });
     state.user = null;
     state.csrfToken = null;
-    state.pickupCredential = null;
+    clearPickupCredential();
     state.lastOrderId = "";
     try { sessionStorage.removeItem(RECENT_ORDER_KEY); } catch { /* Opcional. */ }
     el("order-details").hidden = true;
@@ -617,6 +696,7 @@ async function logout() {
     if (error instanceof ApiError && error.status === 401) {
       state.user = null;
       state.csrfToken = null;
+      clearPickupCredential();
       renderSession();
       window.location.assign("/login?expired=1");
       return;
@@ -664,7 +744,7 @@ async function deactivateAccount(event) {
     });
     state.user = null;
     state.csrfToken = null;
-    state.pickupCredential = null;
+    clearPickupCredential();
     state.lastOrderId = "";
     el("deactivate-password").value = "";
     el("order-details").hidden = true;
@@ -734,12 +814,14 @@ establishmentSelect.addEventListener("change", async () => {
 
 el("reload-menu").addEventListener("click", () => loadMenu(state.establishmentId));
 el("refresh-order").addEventListener("click", () => loadOrder());
+el("issue-pickup-credential").addEventListener("click", issuePickupCredential);
 el("auth-mode-toggle").addEventListener("click", () => setAuthMode(state.authMode === "login" ? "register" : "login"));
 authForm.addEventListener("submit", submitAuthentication);
 el("password-change-form").addEventListener("submit", updatePassword);
 el("deactivate-form").addEventListener("submit", deactivateAccount);
 checkoutButton.addEventListener("click", checkout);
 el("logout-button").addEventListener("click", logout);
+window.addEventListener("pagehide", clearPickupCredential, { once: true });
 
 setAuthMode(state.authMode);
 restoreCart();

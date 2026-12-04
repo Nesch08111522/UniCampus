@@ -336,6 +336,34 @@ def _create_authorization_functions(connection: Connection) -> None:
         "GRANT EXECUTE ON FUNCTION public.unifood_has_saas_admin_grant() TO unifood_app, unifood_migrator"
     )
     connection.exec_driver_sql(
+        f"""CREATE OR REPLACE FUNCTION public.unifood_has_saas_permission(
+            required_permission text
+        )
+        RETURNS boolean
+        LANGUAGE sql
+        STABLE
+        SECURITY DEFINER
+        SET search_path = pg_catalog, public
+        AS $$
+            SELECT EXISTS (
+                SELECT 1
+                FROM public.saas_admin_grants g
+                JOIN public.roles r ON r.code = 'saas_admin'
+                JOIN public.role_permissions rp ON rp.role_id = r.id
+                JOIN public.permissions p ON p.id = rp.permission_id
+                WHERE g.user_id = {_USER_ID}
+                  AND g.revoked_at IS NULL
+                  AND p.code = required_permission
+            )
+        $$"""
+    )
+    connection.exec_driver_sql(
+        "REVOKE ALL ON FUNCTION public.unifood_has_saas_permission(text) FROM PUBLIC"
+    )
+    connection.exec_driver_sql(
+        "GRANT EXECUTE ON FUNCTION public.unifood_has_saas_permission(text) TO unifood_app, unifood_migrator"
+    )
+    connection.exec_driver_sql(
         "REVOKE ALL ON FUNCTION public.unifood_has_permission(text, uuid, uuid) FROM PUBLIC"
     )
     connection.exec_driver_sql(
@@ -990,7 +1018,9 @@ def _install_global_and_identity_policies(connection: Connection) -> None:
         )
 
 
-def _install_tenant_data_policies(connection: Connection) -> None:
+def _install_tenant_data_policies(
+    connection: Connection, *, include_saas_reporting: bool = True
+) -> None:
     availability_filter = (
         " AND is_available" if _column_exists(connection, "products", "is_available") else ""
     )
@@ -1116,19 +1146,25 @@ def _install_tenant_data_policies(connection: Connection) -> None:
                 f"AND p.is_active{availability_alias_filter} AND e.is_active)"
             ),
         )
+        batch_product_staff_scope = (
+            f"tenant_id = {_TENANT_ID} AND EXISTS (SELECT 1 FROM public.products p "
+            "WHERE p.tenant_id = batch_products.tenant_id "
+            "AND p.id = batch_products.product_id AND "
+            f"(p.establishment_id = {_ESTABLISHMENT_ID} OR "
+            "public.unifood_has_permission('tenant:read', p.tenant_id, NULL)) AND "
+            "public.unifood_has_permission('catalog:read', p.tenant_id, p.establishment_id))"
+        )
+        if include_saas_reporting:
+            batch_product_staff_scope = (
+                f"({batch_product_staff_scope}) OR "
+                "public.unifood_has_saas_permission('metrics:read')"
+            )
         _install_policy(
             connection,
             "batch_products",
             "batch_product_staff_read",
             "SELECT",
-            using=(
-                f"tenant_id = {_TENANT_ID} AND EXISTS (SELECT 1 FROM public.products p "
-                "WHERE p.tenant_id = batch_products.tenant_id "
-                "AND p.id = batch_products.product_id AND "
-                f"(p.establishment_id = {_ESTABLISHMENT_ID} OR "
-                "public.unifood_has_permission('tenant:read', p.tenant_id, NULL)) AND "
-                "public.unifood_has_permission('catalog:read', p.tenant_id, p.establishment_id))"
-            ),
+            using=batch_product_staff_scope,
         )
         write_scope = (
             f"tenant_id = {_TENANT_ID} AND EXISTS (SELECT 1 FROM public.products p "
@@ -1155,6 +1191,10 @@ def _install_tenant_data_policies(connection: Connection) -> None:
             f"{_ESTABLISHMENT_ID} OR public.unifood_has_permission('tenant:read', tenant_id, NULL)) AND "
             "public.unifood_has_permission('orders:read', tenant_id, establishment_id)"
         )
+        if include_saas_reporting:
+            staff_read = (
+                f"({staff_read}) OR public.unifood_has_saas_permission('metrics:read')"
+            )
         _install_policy(connection, "orders", "orders_staff_read", "SELECT", using=staff_read)
         order_insert = (
             f"tenant_id = {_TENANT_ID} AND establishment_id = {_ESTABLISHMENT_ID} AND "
@@ -1183,6 +1223,14 @@ def _install_tenant_data_policies(connection: Connection) -> None:
             "AND o.id = order_lines.order_id AND "
             f"(o.user_id = {_USER_ID} OR public.unifood_has_permission('orders:read', o.tenant_id, o.establishment_id)))"
         )
+        if include_saas_reporting:
+            linked_order = (
+                "EXISTS (SELECT 1 FROM public.orders o WHERE o.tenant_id = order_lines.tenant_id "
+                "AND o.id = order_lines.order_id AND "
+                f"(o.user_id = {_USER_ID} OR "
+                "public.unifood_has_permission('orders:read', o.tenant_id, o.establishment_id) OR "
+                "public.unifood_has_saas_permission('metrics:read')))"
+            )
         _install_policy(connection, "order_lines", "order_line_read_via_order", "SELECT", using=linked_order)
         create_scope = (
             f"tenant_id = {_TENANT_ID} AND "
@@ -1214,6 +1262,11 @@ def _install_tenant_data_policies(connection: Connection) -> None:
             f"tenant_id = {_TENANT_ID} AND "
             f"((reporter_user_id = {_USER_ID} AND {incident_order_permission}) OR {incident_manager_read})"
         )
+        if include_saas_reporting:
+            incident_read_scope = (
+                f"({incident_read_scope}) OR "
+                "public.unifood_has_saas_permission('support:manage')"
+            )
         _install_policy(
             connection,
             "order_incidents",
@@ -1228,6 +1281,23 @@ def _install_tenant_data_policies(connection: Connection) -> None:
             "INSERT",
             check=incident_insert_scope,
         )
+        if include_saas_reporting:
+            incident_update_scope = (
+                f"(tenant_id = {_TENANT_ID} AND {incident_manager_read}) OR "
+                "public.unifood_has_saas_permission('support:manage')"
+            )
+            _install_policy(
+                connection,
+                "order_incidents",
+                "order_incident_update_scoped",
+                "UPDATE",
+                using=incident_update_scope,
+                check=incident_update_scope,
+            )
+        else:
+            connection.exec_driver_sql(
+                'DROP POLICY IF EXISTS "order_incident_update_scoped" ON "order_incidents"'
+            )
 
     if _table_exists(connection, "reservations"):
         reservation_scope = (
@@ -1340,6 +1410,11 @@ def _install_tenant_data_policies(connection: Connection) -> None:
             "public.unifood_has_permission('staff:manage', tenant_id, NULL) OR "
             f"{_SAAS_GRANT})"
         )
+        if include_saas_reporting:
+            audit_tenant_read = (
+                f"({audit_tenant_read}) OR "
+                "public.unifood_has_saas_permission('support:manage')"
+            )
         _install_policy(connection, "audit_events", "audit_event_read_scoped", "SELECT", using=audit_tenant_read)
         audit_self_read = f"tenant_id = {_TENANT_ID} AND actor_user_id = {_USER_ID}"
         _install_policy(
@@ -1361,7 +1436,7 @@ def _install_tenant_data_policies(connection: Connection) -> None:
         _install_policy(connection, "outbox_events", "outbox_insert_scoped", "INSERT", check=outbox_tenant)
 
 
-def apply_rls(connection: Connection) -> None:
+def apply_rls(connection: Connection, *, include_saas_reporting: bool = True) -> None:
     """Enable forced RLS and install deny-by-default policies for PostgreSQL tables."""
     required_rbac = ("roles", "permissions", "role_permissions", *RBAC_TABLES[3:])
     if not all(_table_exists(connection, table) for table in required_rbac):
@@ -1379,4 +1454,10 @@ def apply_rls(connection: Connection) -> None:
     _create_catalog_inventory_function(connection)
     _create_reservation_cancel_function(connection)
     _install_global_and_identity_policies(connection)
-    _install_tenant_data_policies(connection)
+    _install_tenant_data_policies(
+        connection, include_saas_reporting=include_saas_reporting
+    )
+    if not include_saas_reporting:
+        connection.exec_driver_sql(
+            "DROP FUNCTION IF EXISTS public.unifood_has_saas_permission(text)"
+        )

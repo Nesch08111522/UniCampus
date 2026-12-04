@@ -40,3 +40,13 @@ def test_staff_order_reads_require_scoped_order_permission() -> None:
     assert "tenant_id = NULLIF(public.unifood_context_claims() ->> 'tenant_id', '')::uuid" in staff_policy
     assert "unifood_has_permission('orders:read', tenant_id, establishment_id)" in staff_policy
     assert not any('CREATE POLICY "tenant_access"' in sql for sql in connection.statements)
+
+
+def test_global_reporting_requires_explicit_saas_metrics_permission() -> None:
+    connection = RecordingConnection()
+    apply_rls(connection)  # type: ignore[arg-type]
+
+    orders_policy = _policy(connection, table="orders", name="orders_staff_read")
+    lines_policy = _policy(connection, table="order_lines", name="order_line_read_via_order")
+    assert "unifood_has_saas_permission('metrics:read')" in orders_policy
+    assert "unifood_has_saas_permission('metrics:read')" in lines_policy

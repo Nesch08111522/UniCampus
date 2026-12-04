@@ -40,11 +40,73 @@ def test_manual_payments_revision_follows_order_incidents() -> None:
     assert scripts.get_revision("0009_manual_payments").down_revision == "0008_order_incidents"
 
 
-def test_signed_rls_context_revision_is_the_single_head() -> None:
+def test_kds_preparation_revision_is_the_single_head() -> None:
     config = Config()
     config.set_main_option("script_location", str(ROOT / "db" / "migrations"))
-    heads = ScriptDirectory.from_config(config).get_heads()
-    assert heads == ["0011_fail_closed_rls_claims"]
+    scripts = ScriptDirectory.from_config(config)
+    heads = scripts.get_heads()
+    assert heads == ["0014_phase12_reporting"]
+
+
+def test_phase12_reporting_indexes_match_sqlalchemy_metadata() -> None:
+    from unifood.persistence.models import Base
+
+    revision = _load_revision("0014_phase12_reporting.py")
+    for index_name, table_name, expected_columns in revision._REPORT_INDEXES:
+        table = Base.metadata.tables[table_name]
+        index = next((item for item in table.indexes if item.name == index_name), None)
+        assert index is not None, f"Falta {index_name} en Base.metadata.{table_name}."
+        assert tuple(column.name for column in index.columns) == expected_columns
+
+
+@pytest.mark.parametrize(
+    ("existing_columns", "expected_additions"),
+    [
+        ({"preparation_started_at", "ready_at"}, []),
+        ({"preparation_started_at"}, [("orders", "ready_at", "public")]),
+        (
+            set(),
+            [
+                ("orders", "preparation_started_at", "public"),
+                ("orders", "ready_at", "public"),
+            ],
+        ),
+    ],
+)
+def test_kds_migration_adds_only_missing_timestamp_columns(
+    monkeypatch: pytest.MonkeyPatch,
+    existing_columns: set[str],
+    expected_additions: list[tuple[str, str, str]],
+) -> None:
+    revision = _load_revision("0012_kds_preparation_timestamps.py")
+    bind = object()
+    additions: list[tuple[str, str, str | None]] = []
+
+    class Inspector:
+        def get_columns(self, table: str, schema: str | None = None) -> list[dict[str, str]]:
+            assert table == "orders"
+            assert schema == "public"
+            return [{"name": name} for name in existing_columns]
+
+    monkeypatch.setattr(
+        revision.sa,
+        "inspect",
+        lambda inspected_bind: Inspector() if inspected_bind is bind else None,
+    )
+    monkeypatch.setattr(
+        revision,
+        "op",
+        SimpleNamespace(
+            get_bind=lambda: bind,
+            add_column=lambda table, column, schema=None: additions.append(
+                (table, column.name, schema)
+            ),
+        ),
+    )
+
+    revision.upgrade()
+
+    assert additions == expected_additions
 
 
 def test_full_migration_chain_from_legacy_initial_schema_on_postgres() -> None:
@@ -184,10 +246,49 @@ def test_full_migration_chain_from_legacy_initial_schema_on_postgres() -> None:
                     )
                 ).scalar_one()
                 establishment_catalog_policy_count = connection.execute(
+                        text(
+                            "SELECT count(*) FROM pg_policies "
+                            "WHERE tablename = 'establishments' "
+                            "AND policyname = 'public_catalog_read'"
+                        )
+                    ).scalar_one()
+                order_columns = set(
+                    connection.execute(
+                        text(
+                            "SELECT column_name FROM information_schema.columns "
+                            "WHERE table_schema = 'public' AND table_name = 'orders'"
+                        )
+                    ).scalars().all()
+                )
+                pickup_issue_function = connection.execute(
                     text(
-                        "SELECT count(*) FROM pg_policies "
-                        "WHERE tablename = 'establishments' "
-                        "AND policyname = 'public_catalog_read'"
+                        "SELECT to_regprocedure("
+                        "'public.unifood_issue_pickup_credential(uuid,text)') IS NOT NULL"
+                    )
+                ).scalar_one()
+                report_index_count = connection.execute(
+                    text(
+                        "SELECT count(*) FROM pg_indexes WHERE schemaname = 'public' "
+                        "AND indexname IN ('ix_orders_report_scope', "
+                        "'ix_order_lines_report_order', 'ix_order_lines_report_product', "
+                        "'ix_batches_report_close', 'ix_order_incidents_status_created', "
+                        "'ix_audit_events_global_time')"
+                    )
+                ).scalar_one()
+                saas_permission_helper = connection.execute(
+                    text(
+                        "SELECT to_regprocedure("
+                        "'public.unifood_has_saas_permission(text)') IS NOT NULL"
+                    )
+                ).scalar_one()
+                reporting_rls_table_count = connection.execute(
+                    text(
+                        "SELECT count(*) FROM pg_class c "
+                        "JOIN pg_namespace n ON n.oid = c.relnamespace "
+                        "WHERE n.nspname = 'public' AND c.relname IN "
+                        "('orders', 'order_lines', 'batch_products', 'order_incidents', "
+                        "'audit_events', 'auth_audit_events') "
+                        "AND c.relrowsecurity AND c.relforcerowsecurity"
                     )
                 ).scalar_one()
             with target_engine.begin() as connection:
@@ -213,7 +314,17 @@ def test_full_migration_chain_from_legacy_initial_schema_on_postgres() -> None:
         finally:
             target_engine.dispose()
 
-        assert current_revision == "0011_fail_closed_rls_claims"
+        assert current_revision == "0014_phase12_reporting"
+        assert {
+            "preparation_started_at",
+            "ready_at",
+            "pickup_credential_expires_at",
+            "pickup_token_used_at",
+        }.issubset(order_columns)
+        assert pickup_issue_function
+        assert report_index_count == 6
+        assert saas_permission_helper
+        assert reporting_rls_table_count == 6
         assert refund_table == "refund_requests"
         assert payment_scope_constraint
         assert legacy_policy_count == 0

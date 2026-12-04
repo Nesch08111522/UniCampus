@@ -16,7 +16,9 @@ from unifood.controller.order_schemas import (
     OrderIncidentCreateRequest,
     OrderIncidentResponse,
     OrderTrackingResponse,
+    PickupCredentialResponse,
 )
+from unifood.logic_rules.access_rules import Role
 from unifood.persistence.database import get_db
 from unifood.processor.order_service import (
     OrderConflict,
@@ -27,6 +29,7 @@ from unifood.processor.order_service import (
     cancel_student_order,
     create_student_order,
     get_student_order,
+    issue_pickup_credential as create_pickup_credential,
 )
 from unifood.processor.dashboard_service import (
     DashboardAuthorizationError,
@@ -163,6 +166,74 @@ def cancel_order(
     except OrderConflict as exc:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from exc
     return result.__dict__
+
+
+@router.post(
+    "/{order_id}/pickup-credential",
+    response_model=PickupCredentialResponse,
+)
+def issue_pickup_credential_endpoint(
+    order_id: UUID,
+    response: Response,
+    principal: CurrentPrincipal,
+    csrf_header: Annotated[str | None, Header(alias="X-CSRF-Token")] = None,
+    session: Session = Depends(get_db),
+) -> PickupCredentialResponse:
+    _require_csrf(principal, csrf_header)
+
+    tenant_id = None
+    establishment_id = None
+    if principal.role == Role.STUDENT.value and principal.has_permission("orders:read_own"):
+        pass
+    elif principal.role in {
+        Role.CASHIER.value,
+        Role.TENANT_ADMIN.value,
+        Role.ESTABLISHMENT_ADMIN.value,
+    } and principal.has_permission("orders:read"):
+        membership_id = principal.session.active_membership_id
+        membership = next(
+            (item for item in principal.active_memberships if item.id == membership_id),
+            None,
+        )
+        establishment_id = principal.session.active_establishment_id
+        if (
+            membership is None
+            or establishment_id is None
+            or establishment_id not in principal.establishments_by_membership.get(
+                membership.id, ()
+            )
+        ):
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Selecciona un establecimiento autorizado para emitir el QR.",
+            )
+        tenant_id = membership.tenant_id
+    else:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Solo la persona propietaria o caja autorizada puede emitir esta credencial.",
+        )
+
+    try:
+        result = create_pickup_credential(
+            session,
+            user_id=principal.user.id,
+            order_id=order_id,
+            tenant_id=tenant_id,
+            establishment_id=establishment_id,
+        )
+    except OrderNotAvailable as exc:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Pedido no encontrado en el ámbito autorizado.",
+        ) from exc
+    except OrderConflict as exc:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from exc
+
+    response.headers["Cache-Control"] = "no-store, max-age=0"
+    response.headers["Pragma"] = "no-cache"
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    return PickupCredentialResponse.model_validate(result.__dict__)
 
 
 @router.post(

@@ -121,6 +121,9 @@ def test_multiple_establishment_memberships_require_server_validated_context(rol
     assert login.status_code == 200
     assert login.json()["user"]["role"] is None
     assert login.json()["user"]["redirect_path"] == "/context/select"
+    context_page = client.get("/context/select")
+    assert context_page.status_code == 200
+    assert 'href="/catalog"' in context_page.text
     assert client.get("/cashier/dashboard").status_code == 403
 
     csrf_token = login.json()["csrf_token"]
@@ -144,6 +147,9 @@ def test_student_cannot_open_platform_dashboard(role_client) -> None:
     )
     assert login.status_code == 200
     assert login.json()["user"]["redirect_path"] == "/student/dashboard"
+    dashboard_page = client.get("/student/dashboard")
+    assert dashboard_page.status_code == 200
+    assert 'href="/catalog"' in dashboard_page.text
     assert client.get("/platform/dashboard").status_code == 403
 
 

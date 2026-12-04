@@ -2,7 +2,11 @@ from __future__ import annotations
 
 import pytest
 
-from unifood.logic_rules.order_rules import OrderStatus, transition_order
+from unifood.logic_rules.order_rules import (
+    OrderStatus,
+    can_validate_pickup,
+    transition_order,
+)
 
 
 def test_pending_payment_becomes_enabled_only_after_confirmed_payment_and_live_reservation() -> None:
@@ -61,6 +65,40 @@ def test_ready_order_is_delivered_only_with_valid_pickup_credential() -> None:
             next_status="delivered",
             payment_status="confirmed",
             pickup_credential_valid=False,
+        )
+
+
+def test_pickup_credential_must_be_unexpired_and_unused() -> None:
+    assert can_validate_pickup(
+        order_status="ready",
+        credential_valid=True,
+        already_delivered=False,
+        credential_unexpired=True,
+        credential_unused=True,
+    )
+    assert not can_validate_pickup(
+        order_status="ready",
+        credential_valid=True,
+        already_delivered=False,
+        credential_unexpired=False,
+        credential_unused=True,
+    )
+    assert not can_validate_pickup(
+        order_status="ready",
+        credential_valid=True,
+        already_delivered=False,
+        credential_unexpired=True,
+        credential_unused=False,
+    )
+
+
+def test_unpaid_ready_order_cannot_be_delivered_even_with_valid_credential() -> None:
+    with pytest.raises(ValueError, match="pago confirmado"):
+        transition_order(
+            current_status="ready",
+            next_status="delivered",
+            payment_status="pending",
+            pickup_credential_valid=True,
         )
 
 
