@@ -1,0 +1,13 @@
+fastapi>=0.115,<1.0
+uvicorn[standard]>=0.34,<1.0
+SQLAlchemy>=2.0,<3.0
+psycopg[binary]>=3.2,<4.0
+alembic>=1.14,<2.0
+pydantic-settings>=2.7,<3.0
+python-dotenv>=1.0,<2.0
+tzdata>=2024.1,<2030
+email-validator>=2.2,<3.0
+pwdlib[argon2]>=0.2,<1.0
+jinja2>=3.1,<4.0
+qrcode[pil]>=8.0,<9.0
+python-multipart>=0.0.20,<1.0

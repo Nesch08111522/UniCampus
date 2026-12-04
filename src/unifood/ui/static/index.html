@@ -1,0 +1,196 @@
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#18332e">
+    <meta name="description" content="Consulta menús por tanda y organiza tu pedido en UniFood Campus.">
+    <title>UniFood Campus — pedidos de cafetería</title>
+    <link rel="stylesheet" href="/static/app.css">
+    <script type="module" src="/static/app.js"></script>
+  </head>
+  <body>
+    <a class="skip-link" href="#main-content">Saltar al contenido</a>
+    <header class="site-header">
+      <a class="brand" href="/" aria-label="UniFood Campus, inicio">
+        <span class="brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 36 36" role="img" focusable="false">
+            <path d="M8 6v12a10 10 0 0 0 20 0V6M18 6v24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"/>
+            <circle cx="18" cy="18" r="2.5" fill="currentColor"/>
+          </svg>
+        </span>
+        <span class="brand-name">UniFood <span>Campus</span></span>
+      </a>
+      <nav class="primary-nav" aria-label="Navegación principal">
+        <a href="#menu">Menú</a>
+        <a href="#my-order">Mis pedidos</a>
+      </nav>
+      <div class="session-area">
+        <span id="session-label" class="session-label">Sesión no iniciada</span>
+        <a id="login-link" class="button button-outline" href="/login">Iniciar sesión</a>
+        <button id="logout-button" class="button button-quiet" type="button" hidden>Cerrar sesión</button>
+      </div>
+    </header>
+
+    <main id="main-content" class="page-shell">
+      <section class="hero" aria-labelledby="hero-title">
+        <div class="hero-copy">
+          <p class="eyebrow">Tu cafetería, a tu ritmo</p>
+          <h1 id="hero-title">Organiza tu pausa de almuerzo.</h1>
+          <p class="hero-lede">Consulta qué ofrece cada local y revisa las tandas disponibles antes de hacer tu pedido.</p>
+          <a class="button button-primary" href="#menu">Explorar menús</a>
+          <p class="hero-note">La disponibilidad se confirma al reservar. Los pagos del piloto se registran en el local.</p>
+        </div>
+        <aside class="receipt-card" aria-labelledby="receipt-title">
+          <div class="receipt-topline">
+            <span class="receipt-stamp" aria-hidden="true">UF</span>
+            <span>Atención del campus</span>
+          </div>
+          <h2 id="receipt-title">Una pausa mejor coordinada.</h2>
+          <p>Elige un local, consulta su tanda y conserva el código privado de recojo hasta entregar tu pedido.</p>
+          <div class="receipt-rule" aria-hidden="true"></div>
+          <dl class="receipt-facts">
+            <div><dt>Pedido</dt><dd>Digital o asistido</dd></div>
+            <div><dt>Disponibilidad</dt><dd>Por tanda</dd></div>
+            <div><dt>Recojo</dt><dd>Con credencial privada</dd></div>
+          </dl>
+        </aside>
+      </section>
+
+      <section class="selection-bar" aria-label="Seleccionar sede y establecimiento">
+        <div class="field-group">
+          <label for="site-select">Sede</label>
+          <select id="site-select" name="site" autocomplete="off">
+            <option value="">Cargando sedes…</option>
+          </select>
+        </div>
+        <div class="field-group">
+          <label for="establishment-select">Cafetería</label>
+          <select id="establishment-select" name="establishment" autocomplete="off" disabled>
+            <option value="">Selecciona una sede</option>
+          </select>
+        </div>
+        <p id="catalog-status" class="inline-status" role="status" aria-live="polite"></p>
+      </section>
+
+      <div class="content-grid">
+        <section id="menu" class="menu-section" aria-labelledby="menu-title">
+          <div class="section-heading">
+            <div>
+              <p class="eyebrow">Lo que hay hoy</p>
+              <h2 id="menu-title">Menú por tanda</h2>
+            </div>
+            <button id="reload-menu" class="button button-outline" type="button" disabled>Actualizar menú</button>
+          </div>
+          <div id="menu-items" class="menu-list" aria-busy="false">
+            <p class="empty-state">Selecciona una sede y una cafetería para ver sus opciones.</p>
+          </div>
+        </section>
+
+        <aside class="cart-panel" aria-labelledby="cart-title">
+          <div class="cart-heading">
+            <div>
+              <p class="eyebrow">Tu selección</p>
+              <h2 id="cart-title">Mi pedido</h2>
+            </div>
+            <span id="cart-count" class="count-badge" aria-label="0 productos">0</span>
+          </div>
+          <ul id="cart-items" class="cart-list">
+            <li class="empty-state">Tu pedido está vacío. Añade algo del menú.</li>
+          </ul>
+          <div class="cart-total">
+            <span>Total estimado</span>
+            <strong id="cart-total">S/ 0.00</strong>
+          </div>
+          <p class="helper-copy">El precio final se valida al confirmar. La reserva dura cinco minutos.</p>
+          <button id="checkout-button" class="button button-primary button-wide" type="button" disabled>Reservar pedido</button>
+          <p id="checkout-status" class="form-feedback" role="status" aria-live="polite"></p>
+        </aside>
+      </div>
+
+      <div class="support-grid">
+        <section id="account" class="account-panel" aria-labelledby="account-title">
+          <div class="section-heading compact-heading">
+            <div>
+              <p class="eyebrow">Acceso personal</p>
+              <h2 id="account-title">Inicia sesión</h2>
+            </div>
+          </div>
+          <form id="auth-form" class="auth-form">
+            <div id="display-name-group" class="field-group" hidden>
+              <label for="display-name">Nombre para tu cuenta</label>
+              <input id="display-name" name="display_name" type="text" minlength="2" maxlength="160" autocomplete="name">
+            </div>
+            <div class="field-group">
+              <label for="email">Correo electrónico</label>
+              <input id="email" name="email" type="email" autocomplete="email" inputmode="email" required maxlength="254">
+            </div>
+            <div class="field-group">
+              <label for="password">Contraseña</label>
+              <input id="password" name="password" type="password" autocomplete="current-password" required minlength="12" maxlength="128" aria-describedby="password-help">
+              <small id="password-help">Usa al menos 12 caracteres. Puedes pegarla o usar un gestor de contraseñas.</small>
+            </div>
+            <button id="auth-submit" class="button button-primary button-wide" type="submit">Iniciar sesión</button>
+            <button id="auth-mode-toggle" class="text-button" type="button">Crear una cuenta de estudiante</button>
+            <p id="auth-feedback" class="form-feedback" role="status" aria-live="polite"></p>
+          </form>
+          <div id="account-management" hidden>
+            <form id="password-change-form" class="auth-form" autocomplete="off">
+              <h3>Cambiar contraseña</h3>
+              <div class="field-group">
+                <label for="current-password">Contraseña actual</label>
+                <input id="current-password" name="current_password" type="password" autocomplete="current-password" required maxlength="128">
+              </div>
+              <div class="field-group">
+                <label for="new-password">Nueva contraseña</label>
+                <input id="new-password" name="new_password" type="password" autocomplete="new-password" required minlength="12" maxlength="128">
+              </div>
+              <button class="button button-outline button-wide" type="submit">Actualizar contraseña</button>
+              <p id="password-change-feedback" class="form-feedback" role="status" aria-live="polite"></p>
+            </form>
+            <form id="deactivate-form" class="auth-form" autocomplete="off">
+              <h3>Desactivar cuenta</h3>
+              <p class="helper-copy">La desactivación cierra tus sesiones y bloquea nuevos inicios de sesión.</p>
+              <div class="field-group">
+                <label for="deactivate-password">Confirma tu contraseña</label>
+                <input id="deactivate-password" name="password" type="password" autocomplete="current-password" required maxlength="128">
+              </div>
+              <button class="button button-quiet button-wide" type="submit">Desactivar mi cuenta</button>
+              <p id="deactivate-feedback" class="form-feedback" role="status" aria-live="polite"></p>
+            </form>
+          </div>
+        </section>
+
+        <section id="my-order" class="tracking-panel" aria-labelledby="tracking-title">
+          <div class="section-heading compact-heading">
+            <div>
+              <p class="eyebrow">Seguimiento</p>
+              <h2 id="tracking-title">Estado de mi pedido</h2>
+            </div>
+            <button id="refresh-order" class="button button-outline" type="button" hidden>Actualizar estado</button>
+          </div>
+          <div id="order-empty" class="empty-state">Tus pedidos recientes aparecerán aquí después de reservar e iniciar sesión.</div>
+          <div id="order-details" class="order-details" hidden>
+            <div class="order-identifiers">
+              <div><span>Código público</span><strong id="public-code"></strong></div>
+              <div><span>Estado</span><strong id="order-status" class="status-label"></strong></div>
+            </div>
+            <p id="order-payment" class="helper-copy"></p>
+            <ul id="order-lines" class="order-lines"></ul>
+            <div id="credential-panel" class="credential-panel" hidden>
+              <p class="credential-warning">Credencial privada de recojo. No la compartas ni la muestres en la pantalla pública.</p>
+              <code id="pickup-credential"></code>
+            </div>
+            <p id="tracking-feedback" class="form-feedback" role="status" aria-live="polite"></p>
+          </div>
+        </section>
+      </div>
+      <p id="global-status" class="visually-hidden" role="status" aria-live="polite"></p>
+    </main>
+
+    <footer class="site-footer">
+      <p>UniFood Campus · Piloto local</p>
+      <p>La información alimentaria depende de cada establecimiento. Si tienes una alergia, confirma los ingredientes con el personal.</p>
+    </footer>
+  </body>
+</html>

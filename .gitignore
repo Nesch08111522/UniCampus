@@ -1,0 +1,24 @@
+# Secretos/configuración personal
+.env
+.env.*
+!.env.example
+
+# Python
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+*.egg-info/
+build/
+dist/
+
+# Calidad y pruebas
+.pytest_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# Datos/estado local
+*.sqlite3
+*.db
+instance/

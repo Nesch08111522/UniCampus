@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#18332e">
+  <meta name="description" content="Inicia sesión en UniFood Campus. El backend resolverá tu función y contexto autorizado.">
+  <title>Iniciar sesión | UniFood Campus</title>
+  <link rel="stylesheet" href="/static/app.css">
+  <script defer src="/static/login.js"></script>
+</head>
+<body class="login-page">
+  <a class="skip-link" href="#login-main">Saltar al contenido</a>
+  <header class="site-header login-header">
+    <a class="brand" href="/" aria-label="UniFood Campus, inicio">
+      <span class="brand-mark" aria-hidden="true"><span>UF</span></span>
+      <span class="brand-name">UniFood <span>Campus</span></span>
+    </a>
+    <a class="button button-quiet" href="/">Volver al catálogo</a>
+  </header>
+  <main id="login-main" class="login-shell">
+    <section class="login-story" aria-labelledby="login-story-title">
+      <p class="eyebrow">Tu campus, mejor coordinado</p>
+      <h1 id="login-story-title">Una pausa bien resuelta empieza aquí.</h1>
+      <p>Accede a tus pedidos o a las herramientas de tu equipo. Tu función y el establecimiento disponible se verifican en el servidor.</p>
+      <div class="login-note">
+        <span class="login-note-mark" aria-hidden="true">UF</span>
+        <p><strong>Un acceso, tu espacio autorizado.</strong><br>Si perteneces a más de un equipo o establecimiento, podrás elegir el contexto después de entrar.</p>
+      </div>
+    </section>
+    <section class="login-card" aria-labelledby="login-title">
+      <p class="eyebrow">Acceso seguro</p>
+      <h2 id="login-title">Iniciar sesión</h2>
+      <p class="login-card-copy">Usa el correo registrado en UniFood Campus.</p>
+      <form id="login-form" class="auth-form" novalidate>
+        <div class="field-group">
+          <label for="login-email">Correo electrónico</label>
+          <input id="login-email" name="email" type="email" autocomplete="username" inputmode="email" maxlength="254" required>
+        </div>
+        <div class="field-group">
+          <label for="login-password">Contraseña</label>
+          <input id="login-password" name="password" type="password" autocomplete="current-password" minlength="1" maxlength="128" required>
+          <small>Se permite pegar y usar gestores de contraseñas.</small>
+        </div>
+        <button id="login-submit" class="button button-primary button-wide" type="submit">Iniciar sesión</button>
+        <p id="login-feedback" class="form-feedback" role="status" aria-live="polite"></p>
+      </form>
+      <p class="login-register">¿Aún no tienes cuenta de estudiante? <a href="/#account">Crear una cuenta</a></p>
+    </section>
+  </main>
+  <footer class="site-footer login-footer">
+    <p>UniFood Campus · Piloto local</p>
+    <p>La sesión se mantiene en una cookie HttpOnly; no guardamos credenciales en el almacenamiento del navegador.</p>
+  </footer>
+</body>
+</html>

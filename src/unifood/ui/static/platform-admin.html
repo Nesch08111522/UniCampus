@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#18332e">
+    <meta name="description" content="Administra campus universitarios compartidos y concesionarios UniFood Campus.">
+    <title>Campus y concesionarios | UniFood Campus</title>
+    <link rel="stylesheet" href="/static/app.css">
+    <script defer src="/static/platform-admin.js"></script>
+  </head>
+  <body class="dashboard-page admin-page">
+    <a class="skip-link" href="#platform-main">Saltar al contenido</a>
+    <header class="site-header dashboard-header">
+      <a class="brand" href="/" aria-label="UniFood Campus, inicio"><span class="brand-mark" aria-hidden="true"><span>UF</span></span><span class="brand-name">UniFood <span>Campus</span></span></a>
+      <nav class="primary-nav dashboard-top-nav" aria-label="Navegación de plataforma"><a href="/platform/dashboard">Panel de actividad</a><a href="/">Catálogo público</a></nav>
+      <div class="session-area"><span class="session-label">Administración SaaS</span><button id="platform-logout" class="button button-quiet" type="button">Cerrar sesión</button></div>
+    </header>
+    <div class="dashboard-layout">
+      <aside class="dashboard-rail" aria-label="Secciones de plataforma">
+        <p class="dashboard-rail-label">PLATAFORMA</p><p class="dashboard-role-name">Ubicaciones y organizaciones</p>
+        <nav class="dashboard-nav" aria-label="Navegación secundaria"><a class="dashboard-nav-link is-current" href="#campuses-section">Campus</a><a class="dashboard-nav-link" href="#tenants-section">Concesionarios</a><a class="dashboard-nav-link" href="/platform/dashboard">Volver al panel</a></nav>
+        <p class="dashboard-rail-note">Las sedes son ubicaciones compartidas. Cada concesionario conserva sus establecimientos, personal y catálogo aislados.</p>
+      </aside>
+      <main id="platform-main" class="dashboard-main">
+        <section class="dashboard-intro" aria-labelledby="platform-title">
+          <div><p class="eyebrow">Plataforma · UniFood Campus</p><h1 id="platform-title">Ubicaciones y organizaciones.</h1><p class="dashboard-lede">Configura los campus compartidos y administra el estado de cada concesionario con un grant SaaS activo.</p><p class="context-caption">Acceso global auditado</p></div>
+          <div class="dashboard-actions"><span id="platform-updated" class="updated-at">Cargando datos…</span><button id="platform-refresh" class="button button-outline" type="button">Actualizar</button></div>
+        </section>
+        <section id="campuses-section" class="admin-section" aria-labelledby="campuses-title">
+          <div class="section-heading"><div><p class="eyebrow">Ubicación compartida</p><h2 id="campuses-title">Campus universitarios</h2></div></div>
+          <div class="admin-two-column">
+            <form id="campus-form" class="admin-panel admin-form"><h3>Añadir campus</h3>
+              <div class="field-group"><label for="campus-code">Código</label><input id="campus-code" minlength="2" maxlength="48" pattern="[a-zA-Z0-9]+(-[a-zA-Z0-9]+)*" required aria-describedby="campus-code-help"><small id="campus-code-help">Letras, números y guiones, sin espacios.</small></div>
+              <div class="field-group"><label for="campus-name">Nombre del campus</label><input id="campus-name" minlength="2" maxlength="160" required></div>
+              <button class="button button-primary" type="submit">Crear campus</button><p id="campus-feedback" class="form-feedback" role="status" aria-live="polite"></p>
+            </form>
+            <div class="admin-panel"><h3>Campus registrados</h3><div id="campus-list" class="admin-list" aria-live="polite"><p class="empty-state">Cargando campus…</p></div></div>
+          </div>
+        </section>
+        <section id="tenants-section" class="admin-section" aria-labelledby="tenants-title">
+          <div class="section-heading"><div><p class="eyebrow">Organización independiente</p><h2 id="tenants-title">Concesionarios</h2></div></div>
+          <div class="admin-two-column">
+            <form id="tenant-form" class="admin-panel admin-form"><h3>Registrar concesionario</h3>
+              <div class="field-group"><label for="tenant-name">Nombre de la organización</label><input id="tenant-name" minlength="2" maxlength="160" required></div>
+              <div class="field-group"><label for="tenant-status">Estado inicial</label><select id="tenant-status"><option value="active">Activo</option><option value="inactive">Inactivo</option></select></div>
+              <button class="button button-primary" type="submit">Crear concesionario</button><p id="tenant-feedback" class="form-feedback" role="status" aria-live="polite"></p>
+            </form>
+            <div class="admin-panel"><h3>Organizaciones registradas</h3><div id="tenant-list" class="admin-list" aria-live="polite"><p class="empty-state">Cargando concesionarios…</p></div></div>
+          </div>
+        </section>
+        <div id="platform-global-feedback" class="dashboard-alert" role="status" aria-live="polite" hidden></div>
+      </main>
+    </div>
+    <footer class="site-footer dashboard-footer"><p>UniFood Campus · Administración SaaS</p><p>El acceso a datos privados de concesionarios se gestiona con pertenencias, permisos y políticas RLS.</p></footer>
+  </body>
+</html>

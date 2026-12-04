@@ -1,0 +1,408 @@
+from __future__ import annotations
+
+import hashlib
+from datetime import UTC, datetime, timedelta
+from uuid import uuid4
+
+import pytest
+from sqlalchemy import create_engine, select
+from sqlalchemy.orm import Session
+
+from unifood.logic_rules.access_rules import Role as AccessRole, permissions_for_role
+from unifood.persistence.models import (
+    AuditEvent,
+    Base,
+    CampusSite,
+    Establishment,
+    Membership,
+    Order,
+    OutboxEvent,
+    PaymentAttempt,
+    Reservation,
+    Tenant,
+    User,
+)
+from unifood.processor.authentication_service import AuthenticatedPrincipal
+from unifood.processor.dashboard_service import (
+    DashboardConflict,
+    DashboardNotFound,
+    advance_kitchen_order,
+    confirm_manual_payment,
+    get_dashboard_summary,
+    validate_pickup,
+)
+
+
+@pytest.fixture
+def operational_db():
+    engine = create_engine("sqlite://")
+    Base.metadata.create_all(engine)
+    session = Session(engine, expire_on_commit=False)
+    now = datetime.now(UTC)
+    tenant_a = Tenant(id=uuid4(), name="Concesionario A", status="active")
+    tenant_b = Tenant(id=uuid4(), name="Concesionario B", status="active")
+    campus = CampusSite(id=uuid4(), code="CAMPUS", name="Campus", is_active=True)
+    establishment_a = Establishment(
+        id=uuid4(), tenant_id=tenant_a.id, site_id=campus.id, slug="local-a", name="Local A", is_active=True
+    )
+    establishment_b = Establishment(
+        id=uuid4(), tenant_id=tenant_a.id, site_id=campus.id, slug="local-b", name="Local B", is_active=True
+    )
+    establishment_c = Establishment(
+        id=uuid4(), tenant_id=tenant_b.id, site_id=campus.id, slug="local-c", name="Local C", is_active=True
+    )
+    cashier = User(id=uuid4(), email="caja@example.test", display_name="Caja", password_hash="hash", is_active=True)
+    student = User(id=uuid4(), email="estudiante@example.test", display_name="Estudiante", password_hash="hash", is_active=True)
+    other_student = User(id=uuid4(), email="otro@example.test", display_name="Otro", password_hash="hash", is_active=True)
+    session.add_all([
+        tenant_a, tenant_b, campus, establishment_a, establishment_b, establishment_c,
+        cashier, student, other_student,
+    ])
+    session.commit()
+    state = {
+        "session": session,
+        "now": now,
+        "tenant_a": tenant_a,
+        "tenant_b": tenant_b,
+        "establishment_a": establishment_a,
+        "establishment_b": establishment_b,
+        "establishment_c": establishment_c,
+        "cashier": cashier,
+        "student": student,
+        "other_student": other_student,
+    }
+    try:
+        yield state
+    finally:
+        session.close()
+        engine.dispose()
+
+
+def principal_for(user: User, role: AccessRole, *, tenant_id=None, establishment_id=None):
+    membership = None
+    memberships = ()
+    membership_roles = {}
+    permissions = {}
+    scopes = {}
+    active_membership_id = None
+    if role is not AccessRole.STUDENT:
+        membership = Membership(
+            id=uuid4(),
+            tenant_id=tenant_id,
+            user_id=user.id,
+            establishment_id=establishment_id,
+            role=role.value,
+            is_active=True,
+        )
+        memberships = (membership,)
+        active_membership_id = membership.id
+        membership_roles[membership.id] = frozenset({role.value})
+        permissions[membership.id] = permissions_for_role(role)
+        scopes[membership.id] = (establishment_id,) if establishment_id else ()
+    from unifood.persistence.models import SessionRecord
+
+    session_record = SessionRecord(
+        user_id=user.id,
+        active_membership_id=active_membership_id,
+        active_establishment_id=establishment_id,
+    )
+    return AuthenticatedPrincipal(
+        user=user,
+        session=session_record,
+        memberships=memberships,
+        membership_roles=membership_roles,
+        permissions_by_membership=permissions,
+        establishments_by_membership=scopes,
+    )
+
+
+def add_order(session: Session, *, tenant_id, establishment_id, user_id, now, status, payment_status="pending", token="pickup-secret") -> Order:
+    order = Order(
+        id=uuid4(),
+        tenant_id=tenant_id,
+        establishment_id=establishment_id,
+        user_id=user_id,
+        channel="digital",
+        status=status,
+        payment_status=payment_status,
+        public_code=f"{uuid4().hex[:8].upper()}",
+        pickup_token_hash=hashlib.sha256(token.encode("utf-8")).hexdigest(),
+        idempotency_key=uuid4().hex,
+        total_cents=2450,
+        reservation_expires_at=now + timedelta(minutes=5),
+        created_at=now,
+        updated_at=now,
+    )
+    session.add(order)
+    session.flush()
+    return order
+
+
+def test_student_dashboard_reads_only_orders_owned_by_current_user(operational_db):
+    db = operational_db["session"]
+    now = operational_db["now"]
+    mine = add_order(
+        db,
+        tenant_id=operational_db["tenant_a"].id,
+        establishment_id=operational_db["establishment_a"].id,
+        user_id=operational_db["student"].id,
+        now=now,
+        status="ready",
+        payment_status="confirmed",
+    )
+    add_order(
+        db,
+        tenant_id=operational_db["tenant_a"].id,
+        establishment_id=operational_db["establishment_a"].id,
+        user_id=operational_db["other_student"].id,
+        now=now,
+        status="ready",
+        payment_status="confirmed",
+    )
+    db.commit()
+
+    result = get_dashboard_summary(
+        db, principal_for(operational_db["student"], AccessRole.STUDENT)
+    )
+
+    assert [row["id"] for row in result["orders"]] == [str(mine.id)]
+    assert result["metrics"]["ready_for_pickup"] == 1
+
+
+def test_cashier_summary_is_scoped_to_the_selected_establishment(operational_db):
+    db = operational_db["session"]
+    now = operational_db["now"]
+    first = add_order(
+        db,
+        tenant_id=operational_db["tenant_a"].id,
+        establishment_id=operational_db["establishment_a"].id,
+        user_id=operational_db["student"].id,
+        now=now,
+        status="pending_payment",
+    )
+    add_order(
+        db,
+        tenant_id=operational_db["tenant_a"].id,
+        establishment_id=operational_db["establishment_b"].id,
+        user_id=operational_db["student"].id,
+        now=now,
+        status="pending_payment",
+    )
+    add_order(
+        db,
+        tenant_id=operational_db["tenant_b"].id,
+        establishment_id=operational_db["establishment_c"].id,
+        user_id=operational_db["student"].id,
+        now=now,
+        status="pending_payment",
+    )
+    db.commit()
+
+    result = get_dashboard_summary(
+        db,
+        principal_for(
+            operational_db["cashier"],
+            AccessRole.CASHIER,
+            tenant_id=operational_db["tenant_a"].id,
+            establishment_id=operational_db["establishment_a"].id,
+        ),
+    )
+
+    assert [row["id"] for row in result["orders"]] == [str(first.id)]
+    assert result["metrics"]["payments_due"] == 1
+
+
+def test_cashier_cannot_confirm_payment_outside_selected_establishment(operational_db):
+    db = operational_db["session"]
+    now = operational_db["now"]
+    foreign_order = add_order(
+        db,
+        tenant_id=operational_db["tenant_a"].id,
+        establishment_id=operational_db["establishment_b"].id,
+        user_id=operational_db["student"].id,
+        now=now,
+        status="pending_payment",
+    )
+    db.add(Reservation(
+        id=uuid4(), tenant_id=foreign_order.tenant_id, order_id=foreign_order.id,
+        status="active", expires_at=now + timedelta(minutes=5),
+    ))
+    db.commit()
+    principal = principal_for(
+        operational_db["cashier"], AccessRole.CASHIER,
+        tenant_id=operational_db["tenant_a"].id,
+        establishment_id=operational_db["establishment_a"].id,
+    )
+
+    with pytest.raises(DashboardNotFound):
+        confirm_manual_payment(db, principal, foreign_order.id, method="cash")
+
+
+def test_cashier_cannot_confirm_payment_after_reservation_expiry(operational_db):
+    db = operational_db["session"]
+    now = operational_db["now"]
+    order = add_order(
+        db,
+        tenant_id=operational_db["tenant_a"].id,
+        establishment_id=operational_db["establishment_a"].id,
+        user_id=operational_db["student"].id,
+        now=now,
+        status="pending_payment",
+    )
+    db.add(Reservation(
+        id=uuid4(), tenant_id=order.tenant_id, order_id=order.id,
+        status="active", expires_at=now - timedelta(seconds=1),
+    ))
+    db.commit()
+    principal = principal_for(
+        operational_db["cashier"], AccessRole.CASHIER,
+        tenant_id=operational_db["tenant_a"].id,
+        establishment_id=operational_db["establishment_a"].id,
+    )
+
+    with pytest.raises(DashboardConflict, match="reserva vigente"):
+        confirm_manual_payment(db, principal, order.id, method="cash")
+
+    assert db.get(Order, order.id).payment_status == "pending"
+    assert db.scalar(select(PaymentAttempt).where(PaymentAttempt.order_id == order.id)) is None
+    assert db.scalar(select(AuditEvent).where(AuditEvent.entity_id == str(order.id))) is None
+    assert db.scalar(select(OutboxEvent).where(OutboxEvent.event_type == "order.payment_confirmed")) is None
+
+
+def test_inconsistent_manual_payment_amount_is_rejected_and_audited(operational_db):
+    db = operational_db["session"]
+    now = operational_db["now"]
+    order = add_order(
+        db,
+        tenant_id=operational_db["tenant_a"].id,
+        establishment_id=operational_db["establishment_a"].id,
+        user_id=operational_db["student"].id,
+        now=now,
+        status="pending_payment",
+    )
+    db.add(Reservation(
+        id=uuid4(), tenant_id=order.tenant_id, order_id=order.id,
+        status="active", expires_at=now + timedelta(minutes=5),
+    ))
+    db.commit()
+    principal = principal_for(
+        operational_db["cashier"], AccessRole.CASHIER,
+        tenant_id=operational_db["tenant_a"].id,
+        establishment_id=operational_db["establishment_a"].id,
+    )
+
+    with pytest.raises(DashboardConflict, match="importe"):
+        confirm_manual_payment(
+            db, principal, order.id, method="cash", amount_cents=2400
+        )
+
+    attempt = db.scalar(select(PaymentAttempt).where(PaymentAttempt.order_id == order.id))
+    assert attempt is not None and attempt.status == "rejected"
+    assert attempt.amount_cents == 2400
+    assert attempt.recorded_by == principal.user.id
+    assert "importe" in attempt.rejection_reason
+    assert db.get(Order, order.id).payment_status == "pending"
+    assert db.scalar(
+        select(AuditEvent).where(
+            AuditEvent.action == "payment.manual_rejected",
+            AuditEvent.entity_id == str(order.id),
+        )
+    ) is not None
+
+
+def test_cashier_confirmation_records_manual_payment_audit_and_outbox(operational_db):
+    db = operational_db["session"]
+    now = operational_db["now"]
+    order = add_order(
+        db,
+        tenant_id=operational_db["tenant_a"].id,
+        establishment_id=operational_db["establishment_a"].id,
+        user_id=operational_db["student"].id,
+        now=now,
+        status="pending_payment",
+    )
+    db.add(Reservation(
+        id=uuid4(), tenant_id=order.tenant_id, order_id=order.id,
+        status="active", expires_at=now + timedelta(minutes=5),
+    ))
+    db.commit()
+    principal = principal_for(
+        operational_db["cashier"], AccessRole.CASHIER,
+        tenant_id=operational_db["tenant_a"].id,
+        establishment_id=operational_db["establishment_a"].id,
+    )
+
+    result = confirm_manual_payment(
+        db, principal, order.id, method="cash", amount_cents=2450
+    )
+    replay = confirm_manual_payment(
+        db, principal, order.id, method="cash", amount_cents=2450
+    )
+
+    refreshed = db.get(Order, order.id)
+    assert result["status"] == "enabled"
+    assert replay["replayed"] is True
+    assert refreshed.payment_status == "confirmed"
+    attempts = db.scalars(select(PaymentAttempt).where(PaymentAttempt.order_id == order.id)).all()
+    assert len(attempts) == 1
+    assert attempts[0].confirmed_by == principal.user.id
+    assert attempts[0].recorded_by == principal.user.id
+    assert db.scalar(select(AuditEvent).where(AuditEvent.entity_id == str(order.id))) is not None
+    assert db.scalar(select(OutboxEvent).where(OutboxEvent.event_type == "order.payment_confirmed")) is not None
+
+
+def test_kitchen_advances_only_authorized_valid_order_state(operational_db):
+    db = operational_db["session"]
+    now = operational_db["now"]
+    order = add_order(
+        db,
+        tenant_id=operational_db["tenant_a"].id,
+        establishment_id=operational_db["establishment_a"].id,
+        user_id=operational_db["student"].id,
+        now=now,
+        status="enabled",
+        payment_status="confirmed",
+    )
+    db.add(Reservation(
+        id=uuid4(), tenant_id=order.tenant_id, order_id=order.id,
+        status="active", expires_at=now + timedelta(minutes=5),
+    ))
+    db.commit()
+    principal = principal_for(
+        operational_db["cashier"], AccessRole.KITCHEN,
+        tenant_id=operational_db["tenant_a"].id,
+        establishment_id=operational_db["establishment_a"].id,
+    )
+
+    result = advance_kitchen_order(db, principal, order.id, next_status="in_preparation")
+
+    assert result["status"] == "in_preparation"
+    assert db.get(Order, order.id).status == "in_preparation"
+
+
+def test_delivery_credential_is_validated_once_and_never_returned(operational_db):
+    db = operational_db["session"]
+    now = operational_db["now"]
+    order = add_order(
+        db,
+        tenant_id=operational_db["tenant_a"].id,
+        establishment_id=operational_db["establishment_a"].id,
+        user_id=operational_db["student"].id,
+        now=now,
+        status="ready",
+        payment_status="confirmed",
+    )
+    db.commit()
+    principal = principal_for(
+        operational_db["cashier"], AccessRole.DELIVERY,
+        tenant_id=operational_db["tenant_a"].id,
+        establishment_id=operational_db["establishment_a"].id,
+    )
+
+    result = validate_pickup(db, principal, order.id, credential="pickup-secret")
+
+    assert result["status"] == "delivered"
+    assert "credential" not in result
+    assert db.get(Order, order.id).delivered_at is not None
+    with pytest.raises(DashboardConflict):
+        validate_pickup(db, principal, order.id, credential="pickup-secret")

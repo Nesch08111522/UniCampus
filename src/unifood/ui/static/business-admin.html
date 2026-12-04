@@ -1,0 +1,153 @@
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#18332e">
+    <meta name="description" content="Administra la oferta, las tandas y el personal de tu concesionario en UniFood Campus.">
+    <title>Gestión del concesionario | UniFood Campus</title>
+    <link rel="stylesheet" href="/static/app.css">
+    <script defer src="/static/business-admin.js"></script>
+  </head>
+  <body class="dashboard-page admin-page" data-role="">
+    <a class="skip-link" href="#admin-main">Saltar al contenido</a>
+    <header class="site-header dashboard-header">
+      <a class="brand" href="/" aria-label="UniFood Campus, inicio">
+        <span class="brand-mark" aria-hidden="true"><span>UF</span></span>
+        <span class="brand-name">UniFood <span>Campus</span></span>
+      </a>
+      <nav class="primary-nav dashboard-top-nav" aria-label="Navegación de administración">
+        <a href="/business/dashboard">Panel de actividad</a>
+        <a href="/">Catálogo público</a>
+      </nav>
+      <div class="session-area">
+        <span class="session-label">Gestión del concesionario</span>
+        <button id="admin-logout" class="button button-quiet" type="button">Cerrar sesión</button>
+      </div>
+    </header>
+    <div class="dashboard-layout">
+      <aside class="dashboard-rail" aria-label="Secciones administrativas">
+        <p class="dashboard-rail-label">TU OPERACIÓN</p>
+        <p class="dashboard-role-name">Catálogo y servicio</p>
+        <nav class="dashboard-nav" aria-label="Navegación secundaria">
+          <a class="dashboard-nav-link is-current" href="#establishments-section">Establecimientos</a>
+          <a class="dashboard-nav-link" href="#products-section">Productos y categorías</a>
+          <a class="dashboard-nav-link" href="#batches-section">Tandas y disponibilidad</a>
+          <a class="dashboard-nav-link" href="#staff-section">Personal operativo</a>
+        </nav>
+        <p class="dashboard-rail-note">Los cambios quedan dentro del concesionario y se registran con la cuenta responsable.</p>
+      </aside>
+      <main id="admin-main" class="dashboard-main">
+        <section class="dashboard-intro" aria-labelledby="admin-title">
+          <div>
+            <p class="eyebrow">Administración · UniFood Campus</p>
+            <h1 id="admin-title">Mantén al día tu servicio.</h1>
+            <p class="dashboard-lede">Configura la información de cada local, lo que ofrece y cuántas porciones puede atender en cada tanda.</p>
+            <p id="admin-context" class="context-caption">Cargando contexto autorizado…</p>
+          </div>
+          <div class="dashboard-actions">
+            <span id="admin-updated" class="updated-at">Esperando información…</span>
+            <button id="admin-refresh" class="button button-outline" type="button">Actualizar</button>
+          </div>
+        </section>
+
+        <section id="establishments-section" class="admin-section" aria-labelledby="establishments-title">
+          <div class="section-heading">
+            <div><p class="eyebrow">Local y atención</p><h2 id="establishments-title">Establecimientos</h2></div>
+          </div>
+          <div class="admin-two-column">
+            <div class="admin-panel">
+              <div class="field-group">
+                <label for="establishment-select">Establecimiento que vas a administrar</label>
+                <select id="establishment-select" required><option value="">Cargando…</option></select>
+              </div>
+              <form id="establishment-form" class="admin-form">
+                <div class="field-group"><label for="establishment-name">Nombre del local</label><input id="establishment-name" name="name" maxlength="160" required></div>
+                <div class="field-group"><label for="establishment-description">Descripción comercial</label><textarea id="establishment-description" name="description" rows="3" maxlength="1200"></textarea></div>
+                <div class="admin-form-grid">
+                  <div class="field-group"><label for="establishment-email">Correo de contacto</label><input id="establishment-email" name="contact_email" type="email" maxlength="254"></div>
+                  <div class="field-group"><label for="establishment-phone">Teléfono</label><input id="establishment-phone" name="phone" type="tel" maxlength="32"></div>
+                </div>
+                <div class="field-group"><label for="establishment-address">Ubicación dentro del campus</label><input id="establishment-address" name="address" maxlength="300"></div>
+                <div class="field-group"><label for="opening-hours">Horario semanal en formato JSON</label><textarea id="opening-hours" name="opening_hours" rows="4" aria-describedby="opening-hours-help"></textarea><small id="opening-hours-help">Días 0–6; cada periodo usa horas de 24 h. Ejemplo: {"1":[{"opens":"08:00","closes":"16:00"}]}</small></div>
+                <div class="admin-form-actions"><button class="button button-primary" type="submit">Guardar información</button><button id="establishment-toggle" class="button button-outline" type="button">Suspender ventas</button></div>
+                <p id="establishment-feedback" class="form-feedback" role="status" aria-live="polite"></p>
+              </form>
+            </div>
+            <form id="new-establishment-form" class="admin-panel admin-create-form">
+              <p class="eyebrow">Solo administradores del concesionario</p>
+              <h3>Añadir establecimiento</h3>
+              <div class="field-group"><label for="new-establishment-site">Campus</label><select id="new-establishment-site" required><option value="">Elige un campus</option></select></div>
+              <div class="field-group"><label for="new-establishment-slug">Identificador URL</label><input id="new-establishment-slug" required minlength="2" maxlength="64" pattern="[a-z0-9]+(-[a-z0-9]+)*" aria-describedby="slug-help"><small id="slug-help">Usa letras minúsculas, números y guiones.</small></div>
+              <div class="field-group"><label for="new-establishment-name">Nombre del local</label><input id="new-establishment-name" required minlength="2" maxlength="160"></div>
+              <div class="field-group"><label for="new-establishment-address">Ubicación</label><input id="new-establishment-address" maxlength="300"></div>
+              <button class="button button-outline" type="submit">Crear establecimiento</button>
+              <p id="new-establishment-feedback" class="form-feedback" role="status" aria-live="polite"></p>
+            </form>
+          </div>
+        </section>
+
+        <section id="products-section" class="admin-section" aria-labelledby="products-title">
+          <div class="section-heading"><div><p class="eyebrow">Oferta y precios</p><h2 id="products-title">Productos y categorías</h2></div></div>
+          <div class="admin-two-column">
+            <form id="category-form" class="admin-panel admin-form">
+              <h3>Nueva categoría</h3>
+              <div class="field-group"><label for="category-name">Nombre de categoría</label><input id="category-name" maxlength="80" required></div>
+              <button class="button button-outline" type="submit">Añadir categoría</button>
+              <p id="category-feedback" class="form-feedback" role="status" aria-live="polite"></p>
+              <div id="category-list" class="admin-list" aria-live="polite"><p class="empty-state">Selecciona un establecimiento para ver sus categorías.</p></div>
+            </form>
+            <form id="product-form" class="admin-panel admin-form">
+              <h3 id="product-form-title">Añadir producto</h3>
+              <input id="product-id" type="hidden">
+              <div class="field-group"><label for="product-name">Nombre del producto</label><input id="product-name" maxlength="160" required></div>
+              <div class="field-group"><label for="product-description">Descripción</label><textarea id="product-description" rows="3" maxlength="1200"></textarea></div>
+              <div class="admin-form-grid">
+                <div class="field-group"><label for="product-price">Precio en soles</label><input id="product-price" type="number" min="0" max="1000000" step="0.01" required></div>
+                <div class="field-group"><label for="product-category">Categoría</label><select id="product-category"><option value="">Sin categoría</option></select></div>
+              </div>
+              <div class="field-group"><label for="product-photo">Fotografía por HTTPS</label><input id="product-photo" type="url" inputmode="url" maxlength="1000" placeholder="https://…" aria-describedby="photo-help"><small id="photo-help">La dirección debe ser HTTPS. Usa una fotografía pública del producto.</small></div>
+              <label class="admin-check"><input id="product-available" type="checkbox" checked> Disponible para ofrecer en el menú</label>
+              <div class="admin-form-actions"><button class="button button-primary" type="submit">Guardar producto</button><button id="product-cancel-edit" class="button button-quiet" type="button" hidden>Cancelar edición</button></div>
+              <p id="product-feedback" class="form-feedback" role="status" aria-live="polite"></p>
+            </form>
+          </div>
+          <div id="product-list" class="admin-list admin-list-wide" aria-live="polite"><p class="empty-state">Selecciona un establecimiento para ver sus productos.</p></div>
+        </section>
+
+        <section id="batches-section" class="admin-section" aria-labelledby="batches-title">
+          <div class="section-heading"><div><p class="eyebrow">Porciones y capacidad</p><h2 id="batches-title">Tandas de atención</h2></div></div>
+          <form id="batch-form" class="admin-panel admin-form">
+            <h3>Programar una tanda</h3>
+            <div class="admin-form-grid admin-form-grid-three">
+              <div class="field-group"><label for="batch-name">Nombre</label><input id="batch-name" maxlength="120" required></div>
+              <div class="field-group"><label for="batch-start">Desde</label><input id="batch-start" type="datetime-local" required></div>
+              <div class="field-group"><label for="batch-end">Hasta</label><input id="batch-end" type="datetime-local" required></div>
+            </div>
+            <div class="field-group admin-capacity-field"><label for="batch-capacity">Máximo de pedidos en la tanda</label><input id="batch-capacity" type="number" min="1" max="100000"><small>Déjalo vacío si no se limita el número de pedidos.</small></div>
+            <button class="button button-primary" type="submit">Crear tanda</button>
+            <p id="batch-feedback" class="form-feedback" role="status" aria-live="polite"></p>
+          </form>
+          <div id="batch-list" class="admin-list admin-list-wide" aria-live="polite"><p class="empty-state">Selecciona un establecimiento para ver sus tandas.</p></div>
+        </section>
+
+        <section id="staff-section" class="admin-section" aria-labelledby="staff-title">
+          <div class="section-heading"><div><p class="eyebrow">Accesos por establecimiento</p><h2 id="staff-title">Personal operativo</h2></div></div>
+          <div class="admin-two-column">
+            <form id="staff-form" class="admin-panel admin-form">
+              <h3>Asignar personal existente</h3>
+              <p class="helper-copy">La persona debe tener una cuenta UniFood registrada. Esta pantalla no crea ni envía contraseñas.</p>
+              <div class="field-group"><label for="staff-email">Correo de la cuenta</label><input id="staff-email" type="email" maxlength="254" required></div>
+              <div class="field-group"><label for="staff-role">Función en este local</label><select id="staff-role" required><option value="cashier">Caja</option><option value="kitchen">Cocina</option><option value="delivery">Entrega</option><option value="establishment_admin">Administrador del establecimiento</option></select></div>
+              <button class="button button-primary" type="submit">Asignar acceso</button>
+              <p id="staff-feedback" class="form-feedback" role="status" aria-live="polite"></p>
+            </form>
+            <div class="admin-panel"><h3>Accesos actuales</h3><div id="staff-list" class="admin-list" aria-live="polite"><p class="empty-state">Selecciona un establecimiento para consultar el personal.</p></div></div>
+          </div>
+        </section>
+        <div id="admin-global-feedback" class="dashboard-alert" role="status" aria-live="polite" hidden></div>
+      </main>
+    </div>
+    <footer class="site-footer dashboard-footer"><p>UniFood Campus · Gestión del concesionario</p><p>Los pedidos confirmados conservan el precio histórico aunque cambie el precio publicado.</p></footer>
+  </body>
+</html>

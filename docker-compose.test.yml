@@ -1,0 +1,36 @@
+services:
+  postgres:
+    ports: !override
+      - "127.0.0.1:${UNIFOOD_TEST_POSTGRES_PORT:-55439}:5432"
+
+  migrate:
+    environment:
+      UNIFOOD_SECRET_KEY: ${UNIFOOD_SECRET_KEY:-replace-with-a-random-secret-before-use}
+      UNIFOOD_DATABASE_URL: postgresql+psycopg://unifood_migrator:${UNIFOOD_MIGRATION_PASSWORD:-local-migration-change-me}@postgres:5432/${POSTGRES_DB:-unifood}
+      UNIFOOD_MIGRATION_DATABASE_URL: postgresql+psycopg://unifood_migrator:${UNIFOOD_MIGRATION_PASSWORD:-local-migration-change-me}@postgres:5432/${POSTGRES_DB:-unifood}
+      UNIFOOD_DEMO_SEED: "false"
+
+  rls-tests:
+    build:
+      context: .
+      dockerfile: Dockerfile.test
+    restart: "no"
+    init: true
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    environment:
+      UNIFOOD_ENV: development
+      UNIFOOD_SECRET_KEY: ${UNIFOOD_SECRET_KEY:-replace-with-a-random-secret-before-use}
+      UNIFOOD_DATABASE_URL: postgresql+psycopg://unifood_app:${UNIFOOD_APP_PASSWORD:-local-app-change-me}@postgres:5432/${POSTGRES_DB:-unifood}
+      UNIFOOD_MIGRATION_DATABASE_URL: postgresql+psycopg://unifood_migrator:${UNIFOOD_MIGRATION_PASSWORD:-local-migration-change-me}@postgres:5432/${POSTGRES_DB:-unifood}
+      UNIFOOD_TEST_ADMIN_DATABASE_URL: postgresql+psycopg://${POSTGRES_ADMIN_USER:-unifood_admin}:${POSTGRES_ADMIN_PASSWORD:-local-admin-change-me}@postgres:5432/${POSTGRES_DB:-unifood}
+      UNIFOOD_TEST_RUNTIME_DATABASE_URL: postgresql+psycopg://unifood_app:${UNIFOOD_APP_PASSWORD:-local-app-change-me}@postgres:5432/${POSTGRES_DB:-unifood}
+      UNIFOOD_DEMO_SEED: "false"
+      PYTEST_ADDOPTS: "-p no:cacheprovider"
+    command: ["python", "-m", "pytest", "-q"]
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    pids_limit: 256
