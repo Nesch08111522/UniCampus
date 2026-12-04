@@ -2,27 +2,27 @@
 
 Aplicación web local para cafeterías universitarias, basada en FastAPI, PostgreSQL, Alembic, Docker Compose y HTML/CSS/JavaScript. Mantiene un monolito modular con `controller`, `logic_rules`, `processor`, `persistence`, `integrations` y `ui`.
 
-> **Estado al 3 de diciembre de 2026: NO LISTO para piloto con datos reales.** La corrección RLS `0010`/`0011` y sus pruebas solo se aplicaron al clon de auditoría. La base operativa sigue en `0009_manual_payments`, conserva el P0 y el API/worker operativos no fueron reconstruidos con este código. Los dashboards de personal tampoco tienen memberships/roles asignados.
+> **Estado al 3 de diciembre de 2026, 21:01 (UTC−05:00): NO LISTO para piloto con personas reales.** La base local de destino `uniFoodBD` en PostgreSQL 17.12/5432 recibió los datos respaldados del origen Docker y quedó en `0011_fail_closed_rls_claims`; API y worker fueron reconstruidos y conectan allí. El bloqueo actual es de onboarding y cobertura funcional: no hay memberships ni roles reales provisionados y las fases 2–8 conservan brechas documentadas.
 
 Consulta el [informe de estado y auditoría de fases 0–8](reports/estado-2026-12-03.md) y la lista priorizada en [`TODO.md`](TODO.md).
 
 ## Estado operativo verificado
 
-- Aplicación local: [`http://127.0.0.1:8000/`](http://127.0.0.1:8000/); login: `/login`.
-- Revalidación del 3 de diciembre, 19:39: API y worker activos, PostgreSQL 16 saludable, `/` y `/api/v1/health` HTTP 200; Alembic operativo confirmado en `0009_manual_payments`.
-- Conteos agregados verificados previamente: 1 usuario, 0 `user_memberships`, 0 `membership_roles`, 0 grants SaaS.
-- El frontend corregido de CSRF ya está incluido en la imagen de API reconstruida. La reconstrucción fue solo de `api`, sin dependencias ni migraciones; el health y la portada siguieron respondiendo 200.
-- Los cambios de seguridad RLS del código fuente aún no están desplegados en los contenedores operativos; no se ejecutó `0010`/`0011` sobre esta base.
-- PostgreSQL del proyecto es versión 16, mientras que el plan menciona PostgreSQL 17. **No cambies la imagen del volumen existente directamente**: requiere restauración/upgrade ensayado en un clon.
-- La base usa `UNIFOOD_DEMO_SEED=false`; el volumen operativo no se eliminó ni reinicializó. No compartas ni leas en salida pública el archivo `.env`.
+- Aplicación local solo en esta laptop: [`http://127.0.0.1:8000/`](http://127.0.0.1:8000/); login: `/login`. El binding es loopback, no hay acceso LAN configurado para otros dispositivos.
+- Revalidación del 3 de diciembre, 21:01: Compose muestra API, worker y PostgreSQL activos; `/`, health y las dos rutas públicas de catálogo respondieron HTTP 200. Un smoke HTTP sin cookies devolvió 401 en los seis dashboards, ambas páginas de catálogo administrativo, selector de contexto y `GET /api/v1/dashboard`. La verificación SQLAlchemy previa confirmó `uniFoodBD` con `unifood_app`, `rolsuper=false` y `rolbypassrls=false`.
+- PostgreSQL destino verificado: 17.12, revisión Alembic `0011_fail_closed_rls_claims`, 29 tablas públicas, 28 con RLS y `FORCE ROW LEVEL SECURITY`, 112 políticas. Conteos sin datos personales: 1 usuario, 0 memberships, 0 roles de membership y 0 grants SaaS.
+- El frontend corregido de CSRF ya estaba en el código de API. En este corte se reconstruyeron API y worker; `0010`/`0011` se aplicaron al destino antes de recrear los servicios y sin reiniciar/eliminar PostgreSQL.
+- La prueba con el rol runtime en `uniFoodBD` fijó GUCs de identidad y un payload/firma falsos dentro de una transacción con `ROLLBACK`; `public.unifood_context_claims()` rechazó el contexto. La suite integral (**185 passed, 1 skipped, 1 warning**) y las pruebas focalizadas de paneles (**29 passed, 1 warning**) se ejecutaron en el clon de auditoría; no se insertaron filas de prueba en la base destino.
+- El origen PostgreSQL 16 de Docker sigue saludable en `127.0.0.1:5433`, con su volumen conservado como respaldo/rollback. No se detuvo ni borró. El destino PostgreSQL 17 se pobló mediante respaldo/restauración verificados, sin `--clean`.
+- La base destino usa `UNIFOOD_DEMO_SEED=false`; no se cargaron datos demo. No compartas ni leas en salida pública el archivo `.env`.
 
-## Corrección RLS ensayada solo en clon — P0 aún activo en la base operativa
+## Corrección RLS aplicada a `uniFoodBD` — P0 mitigado y comprobado
 
 La prueba inicial reprodujo que `unifood_app` podía falsificar `app.user_id`, `app.tenant_id` y `app.establishment_id` y leer pedidos ajenos; también se verificó el riesgo de `app.lookup_email`. Se añadieron las migraciones Alembic `0010_signed_rls_context` (claims HMAC-SHA256 ligados al XID y a un vencimiento breve; clave derivada almacenada en un esquema privado) y `0011_fail_closed_rls_claims` (rechaza campos obligatorios ausentes y ventanas de vigencia incoherentes). Todas las políticas consumen claims verificados mediante el helper SQL; el fallback de GUCs sin firma solo sirve para pasos heredados anteriores a `0010`.
 
-En el clon independiente se comprobaron suplantación de lectura y escritura, lookup de usuarios, replay entre transacciones, campos firmados malformados, acceso a la clave y permisos/`search_path`/ownership de funciones `SECURITY DEFINER`. La suite completa allí terminó con **185 passed, 1 skipped y 1 warning**. Esto no cambia el estado de la instancia operativa: su base sigue en `0009_manual_payments` y continúa vulnerable hasta una ventana de despliegue aprobada. No se reconstruyeron ni reiniciaron el API/worker operativos con el nuevo código.
+En el clon independiente se comprobaron suplantación de lectura y escritura, lookup de usuarios, replay entre transacciones, campos firmados malformados, acceso a la clave y permisos/`search_path`/ownership de funciones `SECURITY DEFINER`. La suite completa allí terminó con **185 passed, 1 skipped y 1 warning**. En el destino real, tras desplegar `0011`, se verificó el rechazo del contexto falsificado con el rol runtime y la conexión SQLAlchemy de API y worker; la consulta pública de catálogo respondió 200. Como no hay dos tenants ni memberships reales y no se sembraron datos de prueba, la prueba de aislamiento entre datos de personas/tenants sigue siendo la del clon, no una certificación integral de negocio en producción.
 
-**Rotación de `UNIFOOD_SECRET_KEY`:** cambiar solo la variable del API/worker invalida las firmas y el acceso a RLS falla cerrado; no existe rotación en línea implementada. Antes de rotarla se necesita un procedimiento coordinado que actualice la clave derivada privada y la configuración de todos los procesos, en ventana de mantenimiento y con pruebas. No rotar como cambio aislado.
+**Rotación de secretos:** los valores de credenciales compartidos durante la configuración deben tratarse como expuestos y planearse para rotación coordinada; no se reproducen aquí. Cambiar solo `UNIFOOD_SECRET_KEY` invalida las firmas y hace que RLS falle cerrado; rotarla requiere actualizar coordinadamente la clave derivada privada y todos los procesos en una ventana probada. No cambiar esa clave de forma aislada.
 
 ## Corrección CSRF del checkout
 
@@ -33,9 +33,9 @@ La API de pedidos exige sesión, `Idempotency-Key` y `X-CSRF-Token`. El frontend
 | Fase | Estado |
 |---|---|
 | 0 Auditoría | Auditoría de fases 0–8 documentada; falta trazabilidad APF1/APF2 |
-| 1 Docker | Stack local verificado; PG16 vs PG17 requerido sin plan de upgrade |
+| 1 Docker | Destino PG17.12 local en `uniFoodBD`/5432; origen Docker PG16/5433 y volumen conservados; copias verificadas |
 | 2 Identidad | Parcial: registro/login/sesiones/cookies/hash; falta alta/invitación de personal y recuperación verificada de contraseña |
-| 3 RLS/RBAC | Bloqueada: test PostgreSQL confirma suplantación mediante GUCs runtime |
+| 3 RLS/RBAC | `0010`/`0011` aplicadas en `uniFoodBD`; 28 tablas con RLS/FORCE, 112 políticas y prueba runtime de claims falsificadas; faltan memberships/roles reales y recorrido de aislamiento con datos autorizados |
 | 4 Dashboards | Parcial: rutas/código presentes, pero no existen memberships/roles de perfil para iniciar sesión |
 | 5 Catálogo | Parcial: CRUD existente; reactivación de entidades y altas de personal incompletas |
 | 6 Reservas | Parcial: transacciones/ledger/worker y pruebas PostgreSQL; falta revisión de vigencia completa de tandas en la función de reserva |
@@ -46,6 +46,8 @@ La API de pedidos exige sesión, `Idempotency-Key` y `X-CSRF-Token`. El frontend
 Los pagos del piloto son **manuales**: no hay pasarela, confirmación bancaria automática, billetera ni integración externa simulada.
 
 ## Acceso a vistas y credenciales
+
+El [padrón funcional de perfiles](reports/padron-funcional-perfiles.md) resume responsabilidades, scopes, endpoints existentes y los campos que el responsable debe completar con personas reales. Es una plantilla, no una lista nominal ni una autorización.
 
 No se pueden proporcionar credenciales verificadas para caja, cocina, entrega, administrador de concesionario ni administrador SaaS. La consulta agregada mostró cero memberships, roles asignados y grants SaaS. No se inspeccionaron contraseñas, hashes, correos ni valores de `.env`, y no se deben inferir credenciales a partir de ellos.
 
@@ -60,7 +62,18 @@ No se pueden proporcionar credenciales verificadas para caja, cocina, entrega, a
 | Administrador SaaS | `/platform/dashboard`, `/platform/catalog` | Grant SaaS explícito y auditado |
 | Selección de contexto | `/context/select` | Usuario autenticado con más de un contexto autorizado |
 
-Una ruta escrita manualmente no otorga acceso; las páginas privadas deben responder 401/403 cuando la sesión, pertenencia o permiso no lo permite. La base tiene un usuario existente, pero su contraseña/perfil no están verificados ni se divulgarán. Para habilitar personal hace falta un procedimiento seguro de onboarding/provisión que hoy no existe.
+Las páginas usan una plantilla común con navegación, métricas reales y acciones distintas por rol. Los endpoints principales son:
+
+| Perfil | APIs principales |
+|---|---|
+| Estudiante | `GET /api/v1/dashboard`; `POST /api/v1/orders`; `GET /api/v1/orders/{order_id}`; `POST /api/v1/orders/{order_id}/cancel` |
+| Caja | `GET /api/v1/dashboard`; `POST /api/v1/dashboard/orders/{order_id}/payment` y `/api/v1/dashboard/orders/{order_id}/payment/reject`; `GET /api/v1/dashboard/orders/{order_id}/payments`; `POST /api/v1/dashboard/orders/{order_id}/refund-requests` |
+| Cocina | `GET /api/v1/dashboard`; avanzar estado mediante `POST /api/v1/dashboard/orders/{order_id}/preparation` |
+| Entrega | `GET /api/v1/dashboard`; validar recojo mediante `POST /api/v1/dashboard/orders/{order_id}/delivery` |
+| Admin. concesionario/local | `GET /api/v1/dashboard`; gestión de locales, categorías, productos, tandas y asignación de personal en `/api/v1/admin/establishments/...`; conciliación: `GET /api/v1/dashboard/payments/reconciliation`, `POST /api/v1/dashboard/orders/{order_id}/payments/reconcile` |
+| Admin. SaaS | `GET /api/v1/dashboard`; `GET/POST /api/v1/admin/campuses`, `PATCH /api/v1/admin/campuses/{campus_id}`, `GET/POST /api/v1/admin/tenants`, `PATCH /api/v1/admin/tenants/{tenant_id}` |
+
+Estas rutas privadas respondieron HTTP 401 sin sesión en la comprobación local; las pruebas de rol confirman 403 al intentar abrir una vista ajena y 200 para perfiles autorizados en el cliente de prueba. Las escrituras requieren CSRF y validación de permiso/contexto en el servidor. La pantalla de personal asigna una cuenta UniFood ya registrada a una función/establecimiento autorizado: no crea identidades ni emite contraseñas. La base tiene un usuario existente, pero su contraseña/perfil no están verificados ni se divulgarán. No hay un administrador inicial provisionado para iniciar ese flujo.
 
 ## Inicio y operación Docker
 
@@ -71,6 +84,8 @@ Docker Desktop y Compose v2 deben estar iniciados. Para ejecutar el lanzador de 
 ```
 
 Si no existe `.env`, el lanzador crea uno a partir de `.env.example`, genera secretos locales y habilita datos demo sintéticos para la primera ejecución. Si ya existe, conserva el valor configurado de `UNIFOOD_DEMO_SEED`; en este equipo está desactivado. **No compartas `.env` ni ejecutes seed en una base con datos reales.**
+
+En esta configuración, Python ejecutado en Windows usa `UNIFOOD_DATABASE_URL` hacia `127.0.0.1:5432`; API/worker de Compose usan `UNIFOOD_DOCKER_DATABASE_URL` y el migrador `UNIFOOD_DOCKER_MIGRATION_DATABASE_URL` para llegar al PostgreSQL 17 del host. El PostgreSQL 16 de Compose sigue publicado en `127.0.0.1:5433` como origen/rollback; no borres su volumen.
 
 Comandos útiles:
 

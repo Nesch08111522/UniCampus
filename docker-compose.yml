@@ -33,8 +33,8 @@ services:
     environment:
       UNIFOOD_ENV: ${UNIFOOD_ENV:-development}
       UNIFOOD_SECRET_KEY: ${UNIFOOD_SECRET_KEY:-replace-with-a-random-secret-before-use}
-      UNIFOOD_DATABASE_URL: ${UNIFOOD_MIGRATION_DATABASE_URL:-postgresql+psycopg://unifood_migrator:${UNIFOOD_MIGRATION_PASSWORD:-local-migration-change-me}@postgres:5432/${POSTGRES_DB:-unifood}}
-      UNIFOOD_MIGRATION_DATABASE_URL: ${UNIFOOD_MIGRATION_DATABASE_URL:-postgresql+psycopg://unifood_migrator:${UNIFOOD_MIGRATION_PASSWORD:-local-migration-change-me}@postgres:5432/${POSTGRES_DB:-unifood}}
+      UNIFOOD_DATABASE_URL: ${UNIFOOD_DOCKER_MIGRATION_DATABASE_URL:-${UNIFOOD_MIGRATION_DATABASE_URL:-postgresql+psycopg://unifood_migrator:${UNIFOOD_MIGRATION_PASSWORD:-local-migration-change-me}@postgres:5432/${POSTGRES_DB:-unifood}}}
+      UNIFOOD_MIGRATION_DATABASE_URL: ${UNIFOOD_DOCKER_MIGRATION_DATABASE_URL:-${UNIFOOD_MIGRATION_DATABASE_URL:-postgresql+psycopg://unifood_migrator:${UNIFOOD_MIGRATION_PASSWORD:-local-migration-change-me}@postgres:5432/${POSTGRES_DB:-unifood}}}
       UNIFOOD_COOKIE_SECURE: ${UNIFOOD_COOKIE_SECURE:-false}
       UNIFOOD_SESSION_HOURS: ${UNIFOOD_SESSION_HOURS:-8}
       UNIFOOD_DEMO_SEED: ${UNIFOOD_DEMO_SEED:-false}
@@ -57,7 +57,7 @@ services:
     environment:
       UNIFOOD_ENV: ${UNIFOOD_ENV:-development}
       UNIFOOD_SECRET_KEY: ${UNIFOOD_SECRET_KEY:-replace-with-a-random-secret-before-use}
-      UNIFOOD_DATABASE_URL: ${UNIFOOD_DATABASE_URL:-postgresql+psycopg://unifood_app:${UNIFOOD_APP_PASSWORD:-local-app-change-me}@postgres:5432/${POSTGRES_DB:-unifood}}
+      UNIFOOD_DATABASE_URL: ${UNIFOOD_DOCKER_DATABASE_URL:-${UNIFOOD_DATABASE_URL:-postgresql+psycopg://unifood_app:${UNIFOOD_APP_PASSWORD:-local-app-change-me}@postgres:5432/${POSTGRES_DB:-unifood}}}
       UNIFOOD_COOKIE_SECURE: ${UNIFOOD_COOKIE_SECURE:-false}
       UNIFOOD_SESSION_HOURS: ${UNIFOOD_SESSION_HOURS:-8}
       UNIFOOD_DEMO_SEED: ${UNIFOOD_DEMO_SEED:-false}
@@ -81,7 +81,7 @@ services:
     environment:
       UNIFOOD_ENV: ${UNIFOOD_ENV:-development}
       UNIFOOD_SECRET_KEY: ${UNIFOOD_SECRET_KEY:-replace-with-a-random-secret-before-use}
-      UNIFOOD_DATABASE_URL: ${UNIFOOD_DATABASE_URL:-postgresql+psycopg://unifood_app:${UNIFOOD_APP_PASSWORD:-local-app-change-me}@postgres:5432/${POSTGRES_DB:-unifood}}
+      UNIFOOD_DATABASE_URL: ${UNIFOOD_DOCKER_DATABASE_URL:-${UNIFOOD_DATABASE_URL:-postgresql+psycopg://unifood_app:${UNIFOOD_APP_PASSWORD:-local-app-change-me}@postgres:5432/${POSTGRES_DB:-unifood}}}
       UNIFOOD_COOKIE_SECURE: ${UNIFOOD_COOKIE_SECURE:-false}
       UNIFOOD_SESSION_HOURS: ${UNIFOOD_SESSION_HOURS:-8}
       UNIFOOD_RESERVATION_WORKER_INTERVAL_SECONDS: ${UNIFOOD_RESERVATION_WORKER_INTERVAL_SECONDS:-5}

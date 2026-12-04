@@ -3,6 +3,10 @@
 .env.*
 !.env.example
 
+# Backups locales pueden contener datos personales; no versionarlos.
+/backups/*.dump
+/backups/*.sql
+
 # Python
 .venv/
 venv/
