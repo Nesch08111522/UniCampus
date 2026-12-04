@@ -4,19 +4,19 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#102923">
-  <meta name="description" content="Accede a UniFood Campus. Tu perfil determina el espacio autorizado al que ingresarás.">
-  <title>Iniciar sesión | UniFood Campus</title>
+  <meta name="description" content="Acceso de caja, cocina, entrega, concesionarios y plataforma de UniFood Campus.">
+  <title>Acceso para equipos | UniFood Campus</title>
   <link rel="stylesheet" href="/static/app.css">
   <script defer src="/static/login.js"></script>
 </head>
-<body class="login-page login-immersive">
+<body class="login-page login-immersive" data-portal="staff">
   <a class="skip-link" href="#login-main">Saltar al contenido</a>
   <header class="site-header login-header">
-    <a class="brand" href="/" aria-label="UniFood Campus, inicio de sesión">
+    <a class="brand" href="/empleados" aria-label="UniFood Campus, acceso de equipos">
       <span class="brand-mark" aria-hidden="true"><span>UF</span></span>
       <span class="brand-name">UniFood <span>Campus</span></span>
     </a>
-    <a class="button button-quiet" href="/catalog">Explorar restaurantes</a>
+    <a class="button button-quiet" href="/estudiantes/">Portal de estudiantes</a>
   </header>
 
   <main id="login-main" class="login-shell">
@@ -36,9 +36,8 @@
         <p class="login-story-lede">Explora, pide y disfruta la gastronomía universitaria. Una cuenta te conecta con el espacio que corresponde a tu perfil.</p>
 
         <section class="login-perspectives" aria-labelledby="login-perspectives-title">
-          <h2 id="login-perspectives-title">Una experiencia. Seis perspectivas.</h2>
-          <ul class="login-role-list">
-            <li class="login-role-item"><span>Estudiantes</span><small>Descubrir y pedir</small></li>
+        <h2 id="login-perspectives-title">Cinco áreas de operación.</h2>
+        <ul class="login-role-list">
             <li class="login-role-item"><span>Caja</span><small>Cobrar y gestionar</small></li>
             <li class="login-role-item"><span>Cocina</span><small>Preparar pedidos</small></li>
             <li class="login-role-item"><span>Entrega</span><small>Validar y entregar</small></li>
@@ -48,16 +47,16 @@
         </section>
 
         <div class="login-story-bottom">
-          <p>Tu rol se valida de forma segura al iniciar sesión.</p>
-          <a class="login-story-link" href="/catalog">Ver el menú del campus</a>
+          <p>El sistema valida tu rol y abre únicamente el espacio autorizado.</p>
+          <a class="login-story-link" href="/estudiantes/">¿Vienes a pedir? Entra al portal estudiantil.</a>
         </div>
       </div>
     </section>
 
     <section class="login-card" aria-labelledby="login-title">
-      <p class="eyebrow">Acceso seguro</p>
-      <h2 id="login-title">Bienvenida, bienvenido.</h2>
-      <p class="login-card-copy">Ingresa con el correo de tu cuenta. UniFood abrirá tu espacio autorizado.</p>
+      <p class="eyebrow">Acceso para equipos</p>
+      <h2 id="login-title">Entra a tu espacio de trabajo.</h2>
+      <p class="login-card-copy">Usa el correo de tu cuenta de personal. El servidor verificará tus permisos antes de abrir el panel.</p>
       <form id="login-form" class="auth-form" novalidate>
         <div class="field-group">
           <label for="login-email">Correo electrónico</label>
@@ -71,13 +70,13 @@
         <button id="login-submit" class="button button-primary button-wide" type="submit">Iniciar sesión</button>
         <p id="login-feedback" class="form-feedback" role="status" aria-live="polite"></p>
       </form>
-      <p class="login-register">¿Aún no tienes cuenta de estudiante? <a href="/catalog#account">Crear una cuenta</a></p>
+      <p class="login-register">¿Buscas productos y pedidos? <a href="/estudiantes/">Ir al portal de estudiantes</a></p>
       <p class="login-context-note">Si perteneces a más de un equipo o establecimiento, podrás elegir el contexto después de entrar.</p>
     </section>
   </main>
 
   <footer class="site-footer login-footer">
-    <p>UniFood Campus · Piloto local</p>
+    <p>UniFood Campus · Acceso del personal</p>
     <p>Tu sesión se mantiene en una cookie HttpOnly; las credenciales no se guardan en el almacenamiento del navegador.</p>
   </footer>
 </body>

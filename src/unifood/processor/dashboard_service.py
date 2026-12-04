@@ -679,7 +679,7 @@ def advance_kitchen_order(
             reservation_active = bool(
                 reservation
                 and reservation.status == "active"
-                and _as_utc(reservation.expires_at) > now
+                # The deadline limits payment, not preparation of paid stock.
             )
             if not can_enqueue_for_preparation(
                 payment_status=order.payment_status,

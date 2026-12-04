@@ -628,12 +628,22 @@ async function submitAuthentication(event) {
     }
     const session = await api("/auth/login", {
       method: "POST",
-      body: JSON.stringify({ email, password }),
+      body: JSON.stringify({
+        email,
+        password,
+        portal: "student",
+        remember_me: Boolean(form.get("remember_me")),
+      }),
     });
     state.user = session.user;
     state.csrfToken = session.csrf_token;
     const serverRedirect = session.user.redirect_path;
-    if (AUTH_DESTINATIONS.has(serverRedirect) && serverRedirect !== window.location.pathname) {
+    const studentPwa = window.location.pathname.startsWith("/estudiantes/");
+    if (
+      AUTH_DESTINATIONS.has(serverRedirect)
+      && serverRedirect !== window.location.pathname
+      && !(studentPwa && serverRedirect === "/student/dashboard")
+    ) {
       window.location.assign(serverRedirect);
       return;
     }
@@ -658,6 +668,11 @@ async function restoreSession() {
   state.csrfToken = readCookie("unifood_csrf") || null;
   try {
     const user = await api("/auth/me");
+    if (window.location.pathname.startsWith("/estudiantes/") && user.role !== "student") {
+      const destination = AUTH_DESTINATIONS.has(user.redirect_path) ? user.redirect_path : "/empleados";
+      window.location.replace(destination);
+      return;
+    }
     state.user = user;
     renderSession();
     let rememberedOrder = "";
@@ -698,7 +713,7 @@ async function logout() {
       state.csrfToken = null;
       clearPickupCredential();
       renderSession();
-      window.location.assign("/login?expired=1");
+      window.location.assign("/estudiantes/?expired=1");
       return;
     }
     setFeedback("global-status", error.message || "No se pudo cerrar la sesión. Vuelve a intentarlo.");

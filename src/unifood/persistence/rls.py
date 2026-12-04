@@ -381,8 +381,10 @@ def _create_order_reservation_function(connection: Connection) -> None:
              WHERE b.tenant_id = order_tenant
                AND b.id = target_batch
                AND b.establishment_id = order_establishment
-               AND b.is_active
-             FOR UPDATE;
+                AND b.is_active
+                AND b.starts_at <= clock_timestamp()
+                AND b.ends_at > clock_timestamp()
+              FOR UPDATE;
             IF NOT FOUND THEN
                 RETURN false;
             END IF;
@@ -522,8 +524,10 @@ def _create_order_reservation_function(connection: Connection) -> None:
                     WHERE b.tenant_id = bp.tenant_id
                       AND b.id = bp.batch_id
                       AND b.establishment_id = order_establishment
-                      AND b.is_active
-               )
+                       AND b.is_active
+                       AND b.starts_at <= clock_timestamp()
+                       AND b.ends_at > clock_timestamp()
+                )
                AND EXISTS (
                    SELECT 1 FROM public.products p
                     WHERE p.tenant_id = bp.tenant_id

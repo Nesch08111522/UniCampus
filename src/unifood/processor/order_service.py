@@ -369,9 +369,10 @@ def _matches_order_request(
     *,
     order: Order,
     establishment_id: UUID,
+    channel: str,
     requested_lines: dict[tuple[UUID, UUID], int],
 ) -> bool:
-    if order.establishment_id != establishment_id:
+    if order.establishment_id != establishment_id or order.channel != channel:
         return False
     stored_lines: dict[tuple[UUID, UUID], int] = {}
     rows = session.execute(
@@ -441,6 +442,7 @@ def _create_order(
                     order=previous,
                     establishment_id=establishment.id,
                     requested_lines=grouped,
+                    channel=channel,
                 ):
                     raise OrderConflict(
                         "La clave de idempotencia ya se usó con un pedido diferente."
@@ -670,6 +672,7 @@ def _create_order(
                             order=previous,
                             establishment_id=establishment.id,
                             requested_lines=grouped,
+                            channel=channel,
                         ):
                             raise OrderConflict(
                                 "La clave de idempotencia ya se usó con un pedido diferente."

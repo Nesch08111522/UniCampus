@@ -12,6 +12,36 @@ class RecordingConnection:
         return None
 
 
+def test_reservation_sql_checks_batch_window_in_lock_and_stock_update() -> None:
+    from unifood.persistence.rls import _create_order_reservation_function
+
+    connection = RecordingConnection()
+    _create_order_reservation_function(connection)
+    definition = connection.statements[0]
+    assert definition.count("b.starts_at <= clock_timestamp()") == 2
+    assert definition.count("b.ends_at > clock_timestamp()") == 2
+    lock_sql, update_sql = definition.split("UPDATE public.batch_products bp")
+    for sql in (lock_sql, update_sql):
+        assert "b.starts_at <= clock_timestamp()" in sql
+        assert "b.ends_at > clock_timestamp()" in sql
+
+
+def test_batch_window_migration_replaces_only_reservation_function(monkeypatch) -> None:
+    import importlib.util
+    from pathlib import Path
+
+    path = Path(__file__).resolve().parents[2] / "db/migrations/versions/0015_reservation_batch_window.py"
+    spec = importlib.util.spec_from_file_location("reservation_window_migration", path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    connection = RecordingConnection()
+    monkeypatch.setattr(module.op, "get_bind", lambda: connection)
+    module.upgrade()
+    assert module.down_revision == "0014_phase12_reporting"
+    assert len(connection.statements) == 4
+    assert "CREATE OR REPLACE FUNCTION public.unifood_reserve_batch_product_for_order" in connection.statements[0]
+
+
 def test_rls_is_forced_on_multitenant_and_rbac_tables() -> None:
     connection = RecordingConnection()
     apply_rls(connection)

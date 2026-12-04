@@ -4,7 +4,7 @@ from pathlib import Path
 
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.exception_handlers import http_exception_handler
-from fastapi.responses import FileResponse, HTMLResponse
+from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 
 from unifood.controller.admin import router as admin_router
@@ -30,8 +30,49 @@ app.mount("/static", StaticFiles(directory=static_dir), name="static")
 
 
 @app.get("/", include_in_schema=False)
-def homepage() -> FileResponse:
+def homepage() -> RedirectResponse:
+    return RedirectResponse("/estudiantes/", status_code=307)
+
+
+@app.get("/estudiantes", include_in_schema=False)
+def student_portal_redirect() -> RedirectResponse:
+    return RedirectResponse("/estudiantes/", status_code=307)
+
+
+@app.get("/estudiantes/", include_in_schema=False)
+def student_portal() -> FileResponse:
+    return FileResponse(static_dir / "index.html")
+
+
+@app.get("/estudiantes/manifest.webmanifest", include_in_schema=False)
+def student_manifest() -> FileResponse:
+    return FileResponse(
+        static_dir / "student-manifest.webmanifest",
+        media_type="application/manifest+json",
+        headers={"Cache-Control": "no-cache"},
+    )
+
+
+@app.get("/estudiantes/service-worker.js", include_in_schema=False)
+def student_service_worker() -> FileResponse:
+    return FileResponse(
+        static_dir / "student-service-worker.js",
+        media_type="application/javascript",
+        headers={
+            "Cache-Control": "no-cache",
+            "Service-Worker-Allowed": "/estudiantes/",
+        },
+    )
+
+
+@app.get("/empleados", include_in_schema=False)
+def employee_portal() -> FileResponse:
     return FileResponse(static_dir / "login.html")
+
+
+@app.get("/restaurantes", include_in_schema=False)
+def restaurants_portal() -> RedirectResponse:
+    return RedirectResponse("/empleados", status_code=307)
 
 
 @app.get("/catalog", include_in_schema=False)
@@ -63,16 +104,17 @@ _HTML_AUTH_PATHS = {
 @app.exception_handler(HTTPException)
 async def browser_auth_error(request: Request, exc: HTTPException):
     if request.url.path in _HTML_AUTH_PATHS and exc.status_code in {401, 403}:
+        student_space = request.url.path == "/student/dashboard"
         if exc.status_code == 401:
             title = "401 · Inicia sesión"
             message = "Tu sesión no está activa o venció. Inicia sesión para volver a tu espacio autorizado."
-            target = "/login"
-            action = "Iniciar sesión"
+            target = "/estudiantes/" if student_space else "/empleados"
+            action = "Entrar como estudiante" if student_space else "Entrar como personal"
         else:
             title = "403 · Acceso no disponible"
             message = "Tu rol o pertenencia actual no autoriza esta pantalla. No se cambió tu contexto."
-            target = "/catalog"
-            action = "Volver al catálogo"
+            target = "/estudiantes/" if student_space else "/empleados"
+            action = "Volver al portal estudiantil" if student_space else "Volver al acceso del personal"
         content = f"""<!doctype html>
 <html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="theme-color" content="#18332e"><link rel="stylesheet" href="/static/app.css">

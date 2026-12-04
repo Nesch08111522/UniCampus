@@ -99,7 +99,15 @@ def test_expired_or_missing_session_gets_a_human_401_page_without_redirect_loop(
     response = TestClient(app).get("/cashier/dashboard", follow_redirects=False)
 
     assert response.status_code == 401
-    assert "/login" in response.text
+    assert 'href="/empleados"' in response.text
+    assert response.headers.get("location") is None
+
+
+def test_missing_student_session_returns_to_student_pwa_entry():
+    response = TestClient(app).get("/student/dashboard", follow_redirects=False)
+
+    assert response.status_code == 401
+    assert 'href="/estudiantes/"' in response.text
     assert response.headers.get("location") is None
 
 

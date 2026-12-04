@@ -43,6 +43,10 @@ class LoginRateLimitError(Exception):
     pass
 
 
+class PortalAccessError(Exception):
+    pass
+
+
 class DuplicateAccountError(Exception):
     pass
 
@@ -53,6 +57,7 @@ class ContextSelectionError(Exception):
 
 LOGIN_FAILURE_LIMIT = 5
 LOGIN_FAILURE_WINDOW = timedelta(minutes=15)
+STUDENT_REMEMBER_SESSION_DAYS = 30
 _DUMMY_PASSWORD_HASH = hash_password("UnifoodDummyAccountPassword#2026")
 
 
@@ -301,7 +306,12 @@ def register_student(
 
 
 def login(
-    session: Session, *, email: str, password: str
+    session: Session,
+    *,
+    email: str,
+    password: str,
+    portal: str | None = None,
+    remember_me: bool = False,
 ) -> tuple[AuthenticatedPrincipal, str, str]:
     normalized_email = normalize_email(email)
     subject_hash = _login_subject_hash(normalized_email)
@@ -367,8 +377,6 @@ def login(
             else:
                 if throttle is not None:
                     session.delete(throttle)
-                raw_session_token = generate_session_token()
-                raw_csrf_token = generate_session_token()
                 set_rls_context(
                     session,
                     user_id=user.id,
@@ -389,6 +397,16 @@ def login(
                     session, memberships
                 )
                 saas_admin_granted = _has_saas_admin_grant(session, user.id)
+                is_student_account = not memberships and not saas_admin_granted
+                if (
+                    (portal == "student" and not is_student_account)
+                    or (portal == "staff" and is_student_account)
+                ):
+                    raise PortalAccessError
+
+                raw_session_token = generate_session_token()
+                raw_csrf_token = generate_session_token()
+                remembered_student = remember_me and portal == "student" and is_student_account
                 active_membership_id: UUID | None = None
                 active_establishment_id: UUID | None = None
                 if len(memberships) == 1:
@@ -407,7 +425,12 @@ def login(
                     active_establishment_id=active_establishment_id,
                     token_hash=digest_session_token(raw_session_token),
                     csrf_token_hash=digest_session_token(raw_csrf_token),
-                    expires_at=now + timedelta(hours=settings.session_hours),
+                    created_at=now,
+                    expires_at=(
+                        now + timedelta(days=STUDENT_REMEMBER_SESSION_DAYS)
+                        if remembered_student
+                        else now + timedelta(hours=settings.session_hours)
+                    ),
                 )
                 session.add(session_record)
                 session.flush()
@@ -702,6 +725,13 @@ def change_password(
         raise AuthenticationError
 
     now = datetime.now(UTC)
+    original_lifetime = _as_utc(principal.session.expires_at) - _as_utc(
+        principal.session.created_at
+    )
+    remembered_student = (
+        principal.roles == [Role.STUDENT.value]
+        and original_lifetime > timedelta(hours=settings.session_hours, minutes=1)
+    )
     raw_session_token = generate_session_token()
     raw_csrf_token = generate_session_token()
     with session.begin():
@@ -739,7 +769,12 @@ def change_password(
         )
         record.token_hash = digest_session_token(raw_session_token)
         record.csrf_token_hash = digest_session_token(raw_csrf_token)
-        record.expires_at = now + timedelta(hours=settings.session_hours)
+        record.created_at = now
+        record.expires_at = (
+            now + timedelta(days=STUDENT_REMEMBER_SESSION_DAYS)
+            if remembered_student
+            else now + timedelta(hours=settings.session_hours)
+        )
         _record_auth_event(
             session,
             action="identity.password_changed",

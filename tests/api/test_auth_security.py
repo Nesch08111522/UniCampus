@@ -132,6 +132,106 @@ def test_repeated_failed_logins_are_throttled(auth_security_client) -> None:
     assert limited.json()["detail"] == "Demasiados intentos. Espera antes de volver a intentarlo."
 
 
+def test_student_remember_me_persists_cookie_and_server_session_for_30_days(auth_security_client) -> None:
+    client = auth_security_client
+    registration = client.post(
+        "/api/v1/auth/register",
+        json={
+            "email": "recordarme@campus.edu",
+            "display_name": "Estudiante PWA",
+            "password": "ClaveCorrecta#2026",
+        },
+    )
+    assert registration.status_code == 201
+
+    login = client.post(
+        "/api/v1/auth/login",
+        json={
+            "email": "recordarme@campus.edu",
+            "password": "ClaveCorrecta#2026",
+            "portal": "student",
+            "remember_me": True,
+        },
+    )
+
+    assert login.status_code == 200
+    session_cookie = next(
+        value.lower()
+        for value in login.headers.get_list("set-cookie")
+        if value.startswith("unifood_session=")
+    )
+    max_age = int(session_cookie.split("max-age=", maxsplit=1)[1].split(";", maxsplit=1)[0])
+    assert 2_591_990 <= max_age <= 2_592_000
+    with client._auth_test_session_factory() as db:
+        record = db.scalar(select(SessionRecord))
+        assert record is not None
+        expires_at = record.expires_at
+        if expires_at.tzinfo is None:
+            expires_at = expires_at.replace(tzinfo=UTC)
+        now = datetime.now(UTC)
+        assert now + timedelta(days=29) < expires_at < now + timedelta(days=30, minutes=1)
+
+
+def test_student_remembered_session_stays_persistent_after_password_change(auth_security_client) -> None:
+    client = auth_security_client
+    client.post(
+        "/api/v1/auth/register",
+        json={
+            "email": "recordarme-cambio@campus.edu",
+            "display_name": "Estudiante PWA",
+            "password": "ClaveCorrecta#2026",
+        },
+    )
+    login = client.post(
+        "/api/v1/auth/login",
+        json={
+            "email": "recordarme-cambio@campus.edu",
+            "password": "ClaveCorrecta#2026",
+            "portal": "student",
+            "remember_me": True,
+        },
+    )
+    changed = client.post(
+        "/api/v1/auth/change-password",
+        headers={"X-CSRF-Token": login.json()["csrf_token"]},
+        json={"current_password": "ClaveCorrecta#2026", "new_password": "ClaveNuevaSegura#2026"},
+    )
+
+    assert changed.status_code == 200
+    session_cookie = next(
+        value.lower()
+        for value in changed.headers.get_list("set-cookie")
+        if value.startswith("unifood_session=")
+    )
+    max_age = int(session_cookie.split("max-age=", maxsplit=1)[1].split(";", maxsplit=1)[0])
+    assert 2_591_990 <= max_age <= 2_592_000
+    with client._auth_test_session_factory() as db:
+        record = db.scalar(select(SessionRecord).where(SessionRecord.revoked_at.is_(None)))
+        assert record is not None
+        expires_at = record.expires_at
+        if expires_at.tzinfo is None:
+            expires_at = expires_at.replace(tzinfo=UTC)
+        assert expires_at > datetime.now(UTC) + timedelta(days=29)
+
+def test_password_change_does_not_extend_a_regular_student_session_to_30_days(auth_security_client) -> None:
+    client = auth_security_client
+    credentials = register_and_login(client)
+    changed = client.post(
+        "/api/v1/auth/change-password",
+        headers={"X-CSRF-Token": credentials["csrf_token"]},
+        json={"current_password": credentials["password"], "new_password": "OtraClaveSegura#2026"},
+    )
+
+    assert changed.status_code == 200
+    session_cookie = next(
+        value.lower()
+        for value in changed.headers.get_list("set-cookie")
+        if value.startswith("unifood_session=")
+    )
+    max_age = int(session_cookie.split("max-age=", maxsplit=1)[1].split(";", maxsplit=1)[0])
+    assert 28_700 <= max_age <= 28_800
+
+
 def test_password_change_rotates_session_and_replaces_the_password(auth_security_client) -> None:
     client = auth_security_client
     credentials = register_and_login(client)

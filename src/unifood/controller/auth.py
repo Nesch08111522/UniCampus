@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import hashlib
 import hmac
+from datetime import UTC, datetime
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Request, Response, status
 from sqlalchemy.orm import Session
@@ -25,6 +26,7 @@ from unifood.processor.authentication_service import (
     ContextSelectionError,
     DuplicateAccountError,
     LoginRateLimitError,
+    PortalAccessError,
     change_password,
     deactivate_account,
     login,
@@ -39,6 +41,12 @@ router = APIRouter(prefix="/auth", tags=["identidad"])
 
 def _secure_cookies(request: Request) -> bool:
     return settings.cookie_secure or request.url.scheme == "https"
+
+
+def _session_cookie_max_age(expires_at: datetime) -> int:
+    if expires_at.tzinfo is None:
+        expires_at = expires_at.replace(tzinfo=UTC)
+    return max(1, int((expires_at - datetime.now(UTC)).total_seconds()))
 
 
 def _user_view(
@@ -96,7 +104,14 @@ def sign_in(
             session,
             email=str(payload.email),
             password=payload.password.get_secret_value(),
+            portal=payload.portal,
+            remember_me=payload.remember_me,
         )
+    except PortalAccessError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Esta cuenta no corresponde a este portal. Entra por el acceso de estudiantes o el de empleados.",
+        ) from exc
     except LoginRateLimitError as exc:
         raise HTTPException(
             status_code=status.HTTP_429_TOO_MANY_REQUESTS,
@@ -109,7 +124,7 @@ def sign_in(
             detail="Correo o contraseña incorrectos.",
         ) from exc
 
-    max_age = settings.session_hours * 60 * 60
+    max_age = _session_cookie_max_age(principal.session.expires_at)
     response.set_cookie(
         key="unifood_session",
         value=session_token,
@@ -191,7 +206,7 @@ def update_password(
     except ValueError as exc:
         raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc)) from exc
 
-    max_age = settings.session_hours * 60 * 60
+    max_age = _session_cookie_max_age(updated.session.expires_at)
     response.set_cookie(
         key="unifood_session", value=session_token, max_age=max_age, httponly=True,
         secure=_secure_cookies(request), samesite="lax", path="/",

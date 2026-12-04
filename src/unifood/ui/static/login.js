@@ -28,6 +28,10 @@ async function checkExistingSession() {
     const response = await fetch(`${API}/auth/me`, { credentials: "same-origin" });
     if (!response.ok) return;
     const user = await response.json();
+    if (user.role === "student") {
+      window.location.replace("/estudiantes/");
+      return;
+    }
     const destination = destinationFromServer(user.redirect_path);
     if (destination && destination !== window.location.pathname) {
       window.location.replace(destination);
@@ -50,7 +54,7 @@ form.addEventListener("submit", async (event) => {
       method: "POST",
       credentials: "same-origin",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ email, password }),
+      body: JSON.stringify({ email, password, portal: "staff" }),
     });
     const result = await response.json().catch(() => ({}));
     if (!response.ok) {

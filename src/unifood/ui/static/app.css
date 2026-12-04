@@ -97,7 +97,12 @@ h2 { margin-bottom: 0; font-size: clamp(1.35rem, 2.8vw, 1.9rem); line-height: 1.
 .button-quiet { min-height: 44px; border-color: transparent; background: transparent; color: var(--leaf-deep); }
 .button-quiet:hover { background: #e8f0eb; }
 .button-wide { width: 100%; }
+.student-app .button { min-height: 48px; touch-action: manipulation; }
 .text-button { min-height: 44px; padding: 0.4rem 0; border: 0; background: transparent; color: var(--leaf-deep); cursor: pointer; font-weight: 700; text-align: left; text-decoration: underline; text-underline-offset: 0.2em; }
+.remember-field { display: grid; gap: 0.35rem; }
+.remember-field small { color: var(--muted); line-height: 1.45; }
+.remember-choice { display: flex; min-height: 48px; align-items: center; gap: 0.7rem; color: var(--ink); font-weight: 650; cursor: pointer; }
+.remember-choice input[type="checkbox"] { width: 1.25rem; min-width: 1.25rem; min-height: 1.25rem; margin: 0; accent-color: var(--leaf-deep); }
 
 .selection-bar { display: grid; grid-template-columns: minmax(180px, 0.7fr) minmax(220px, 1fr) minmax(140px, 0.7fr); gap: 1rem; align-items: end; padding: 1.2rem; border: 1px solid var(--line); border-radius: var(--radius-md); background: #eaf0eb; }
 .field-group { display: flex; min-width: 0; flex-direction: column; gap: 0.38rem; }
@@ -120,6 +125,7 @@ h2 { margin-bottom: 0; font-size: clamp(1.35rem, 2.8vw, 1.9rem); line-height: 1.
 .empty-state { margin: 0; padding: 1.2rem; border: 1px dashed #a7b7ad; border-radius: var(--radius-sm); color: var(--muted); background: rgba(255, 255, 255, 0.55); }
 
 .cart-panel, .account-panel, .tracking-panel { padding: 1.35rem; border: 1px solid var(--line); border-radius: var(--radius-md); background: var(--surface); box-shadow: 0 8px 24px rgba(24, 51, 46, 0.04); }
+.account-panel { max-width: 44rem; margin: 0 auto 2rem; }
 .cart-panel { position: sticky; top: 1rem; }
 .cart-heading { display: flex; align-items: start; justify-content: space-between; gap: 1rem; }
 .count-badge { display: grid; min-width: 34px; min-height: 34px; place-items: center; border-radius: 50%; background: #eaf0eb; color: var(--leaf-deep); font-weight: 800; font-variant-numeric: tabular-nums; }
@@ -138,7 +144,13 @@ h2 { margin-bottom: 0; font-size: clamp(1.35rem, 2.8vw, 1.9rem); line-height: 1.
 .form-feedback[data-kind="warning"] { color: #67430d; }
 .form-feedback[data-kind="info"] { color: var(--ink-soft); }
 
-.support-grid { display: grid; grid-template-columns: minmax(270px, 0.8fr) minmax(0, 1.2fr); gap: 1rem; padding-bottom: 5rem; align-items: start; }
+.support-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1rem; padding-bottom: 5rem; align-items: start; }
+.install-help, .pwa-network-status { margin: 0 0 1rem; padding: 0.85rem 1rem; border: 1px solid var(--line); border-radius: var(--radius-sm); background: #eaf0eb; color: var(--ink); }
+.install-help summary { min-height: 44px; display: flex; align-items: center; font-weight: 700; cursor: pointer; }
+.install-help p { margin: 0.4rem 0 0; color: var(--ink-soft); }
+.pwa-network-status:not([hidden]) { display: block; }
+.student-app .site-header { padding-top: max(0.8rem, env(safe-area-inset-top)); }
+.student-app .site-footer { padding-bottom: max(1.2rem, env(safe-area-inset-bottom)); }
 .compact-heading { margin-bottom: 1.2rem; }
 .auth-form { display: grid; gap: 1rem; }
 .tracking-panel { min-height: 260px; }

@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from typing import Annotated
+from typing import Annotated, Literal
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, EmailStr, Field, SecretStr, StringConstraints
@@ -17,6 +17,8 @@ class RegisterRequest(BaseModel):
 class LoginRequest(BaseModel):
     email: EmailStr
     password: SecretStr = Field(min_length=1, max_length=128)
+    portal: Literal["student", "staff"] | None = None
+    remember_me: bool = False
 
 
 class UserView(BaseModel):

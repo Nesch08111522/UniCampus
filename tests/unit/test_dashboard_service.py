@@ -138,6 +138,124 @@ def add_order(session: Session, *, tenant_id, establishment_id, user_id, now, st
     return order
 
 
+def test_paid_order_can_start_kds_after_payment_deadline(operational_db, monkeypatch):
+    from unifood.processor import dashboard_service
+    from unifood.processor.order_service import expire_due_reservations
+    from unifood.persistence.models import InventoryMovement
+
+    db = operational_db["session"]
+    now = operational_db["now"]
+    order = add_order(
+        db, tenant_id=operational_db["tenant_a"].id,
+        establishment_id=operational_db["establishment_a"].id,
+        user_id=operational_db["student"].id, now=now, status="pending_payment",
+    )
+    reservation = Reservation(
+        id=uuid4(), tenant_id=order.tenant_id, order_id=order.id,
+        status="active", expires_at=now + timedelta(minutes=5),
+    )
+    db.add(reservation)
+    db.commit()
+    cashier = principal_for(
+        operational_db["cashier"], AccessRole.CASHIER,
+        tenant_id=order.tenant_id, establishment_id=order.establishment_id,
+    )
+    assert confirm_manual_payment(
+        db, cashier, order.id, method="cash", amount_cents=2450,
+    )["status"] == "enabled"
+
+    later = now + timedelta(minutes=6)
+    class LaterClock:
+        @staticmethod
+        def now(tz):
+            return later
+
+    monkeypatch.setattr(dashboard_service, "datetime", LaterClock)
+    with db.begin():
+        assert expire_due_reservations(db, tenant_id=order.tenant_id, now=later) == 0
+    result = advance_kitchen_order(
+        db, _kitchen_principal(operational_db), order.id, next_status="in_preparation",
+    )
+    assert result["status"] == "in_preparation"
+    assert advance_kitchen_order(
+        db, _kitchen_principal(operational_db), order.id, next_status="ready",
+    )["status"] == "ready"
+    assert reservation.status == "active"
+    assert reservation.released_at is None
+    assert db.scalar(select(InventoryMovement).where(
+        InventoryMovement.order_id == order.id,
+        InventoryMovement.movement_type == "release",
+    )) is None
+
+
+@pytest.mark.parametrize("reservation_status", ["released", None])
+def test_paid_kds_still_requires_retained_reservation(operational_db, reservation_status):
+    db = operational_db["session"]
+    now = operational_db["now"]
+    order = add_order(
+        db, tenant_id=operational_db["tenant_a"].id,
+        establishment_id=operational_db["establishment_a"].id,
+        user_id=operational_db["student"].id, now=now,
+        status="enabled", payment_status="confirmed",
+    )
+    if reservation_status:
+        db.add(Reservation(
+            id=uuid4(), tenant_id=order.tenant_id, order_id=order.id,
+            status=reservation_status, expires_at=now - timedelta(minutes=1),
+        ))
+    db.commit()
+    with pytest.raises(DashboardConflict):
+        advance_kitchen_order(
+            db, _kitchen_principal(operational_db), order.id, next_status="in_preparation",
+        )
+
+
+@pytest.mark.parametrize("first_channel", ["digital", "assisted"])
+def test_checkout_replay_requires_same_channel(operational_db, first_channel):
+    from unifood.persistence.models import Batch, BatchProduct, Product, InventoryMovement
+    from unifood.processor.order_service import (
+        OrderConflict, RequestedLine, create_assisted_order, create_student_order,
+    )
+
+    db = operational_db["session"]
+    now = operational_db["now"]
+    tenant_id = operational_db["tenant_a"].id
+    establishment_id = operational_db["establishment_a"].id
+    user_id = operational_db["student"].id
+    batch = Batch(
+        id=uuid4(), tenant_id=tenant_id, establishment_id=establishment_id,
+        name="Window", starts_at=now - timedelta(minutes=1),
+        ends_at=now + timedelta(hours=1), is_active=True,
+    )
+    product = Product(
+        id=uuid4(), tenant_id=tenant_id, establishment_id=establishment_id,
+        name="Meal", description="", price_cents=100, is_active=True, is_available=True,
+    )
+    db.add_all([batch, product])
+    db.flush()
+    stock = BatchProduct(
+        tenant_id=tenant_id, batch_id=batch.id, product_id=product.id, available_quantity=10,
+    )
+    db.add(stock)
+    db.commit()
+    lines = [RequestedLine(product_id=product.id, batch_id=batch.id, quantity=2)]
+
+    def checkout(channel):
+        kwargs = dict(establishment_id=establishment_id, lines=lines, idempotency_key="channel-test")
+        if channel == "digital":
+            return create_student_order(db, user_id=user_id, **kwargs)
+        return create_assisted_order(db, actor_user_id=user_id, **kwargs)
+
+    created = checkout(first_channel)
+    replay = checkout(first_channel)
+    assert replay.id == created.id and replay.replayed
+    with pytest.raises(OrderConflict):
+        checkout("assisted" if first_channel == "digital" else "digital")
+    db.refresh(stock)
+    assert stock.available_quantity == 8
+    assert len(db.scalars(select(InventoryMovement)).all()) == 1
+
+
 def test_student_dashboard_reads_only_orders_owned_by_current_user(operational_db):
     db = operational_db["session"]
     now = operational_db["now"]

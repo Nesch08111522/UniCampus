@@ -153,6 +153,68 @@ def test_student_cannot_open_platform_dashboard(role_client) -> None:
     assert client.get("/platform/dashboard").status_code == 403
 
 
+def test_student_account_cannot_create_a_session_from_the_employee_portal(role_client) -> None:
+    client, _ = role_client
+    _register(client, "student.portal@campus.edu")
+
+    response = client.post(
+        "/api/v1/auth/login",
+        json={
+            "email": "student.portal@campus.edu",
+            "password": "UnaClaveLarga#2026",
+            "portal": "staff",
+        },
+    )
+
+    assert response.status_code == 403
+    assert client.cookies.get("unifood_session") is None
+    assert client.get("/api/v1/auth/me").status_code == 401
+
+
+def test_staff_account_cannot_create_a_student_portal_session(role_client) -> None:
+    client, test_session = role_client
+    user_id = _register(client, "employee.portal@campus.edu")
+    _add_memberships(test_session, user_id=user_id, establishment_count=1)
+
+    response = client.post(
+        "/api/v1/auth/login",
+        json={
+            "email": "employee.portal@campus.edu",
+            "password": "UnaClaveLarga#2026",
+            "portal": "student",
+            "remember_me": True,
+        },
+    )
+
+    assert response.status_code == 403
+    assert client.cookies.get("unifood_session") is None
+
+
+def test_employee_portal_does_not_extend_staff_session_even_if_requested(role_client) -> None:
+    client, test_session = role_client
+    user_id = _register(client, "employee.duration@campus.edu")
+    _add_memberships(test_session, user_id=user_id, establishment_count=1)
+
+    response = client.post(
+        "/api/v1/auth/login",
+        json={
+            "email": "employee.duration@campus.edu",
+            "password": "UnaClaveLarga#2026",
+            "portal": "staff",
+            "remember_me": True,
+        },
+    )
+
+    assert response.status_code == 200
+    session_cookie = next(
+        value.lower()
+        for value in response.headers.get_list("set-cookie")
+        if value.startswith("unifood_session=")
+    )
+    max_age = int(session_cookie.split("max-age=", maxsplit=1)[1].split(";", maxsplit=1)[0])
+    assert 0 < max_age < 2_592_000
+
+
 def test_rls_tenant_scope_is_derived_from_active_membership(role_client, monkeypatch) -> None:
     client, test_session = role_client
     user_id = _register(client, "scoped.cashier@campus.edu")
