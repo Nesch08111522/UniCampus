@@ -11,9 +11,51 @@ from sqlalchemy import select, text
 from sqlalchemy.orm import Session, sessionmaker
 
 from unifood.persistence.models import Order, Reservation
+from unifood.processor.outbox_processor import OutboxDispatcher, process_outbox_batch
 from unifood.processor.order_service import expire_due_reservations
 
 logger = logging.getLogger("unifood.reservation_worker")
+
+
+def run_outbox_cycle(
+    session_factory: sessionmaker[Session],
+    *,
+    batch_size: int = 100,
+    max_attempts: int = 8,
+) -> tuple[int, int]:
+    """Dispatch internal outbox events with at-least-once semantics.
+
+    External integrations can register their own handlers later. The default
+    handler records successful delivery in the worker log, which keeps the
+    audit/outbox pipeline observable without pretending that a payment or
+    messaging provider has been integrated.
+    """
+    dispatcher = OutboxDispatcher()
+
+    def log_event(event_id, event_type, payload) -> None:
+        logger.info("Outbox event entregado event_id=%s type=%s keys=%s", event_id, event_type, sorted(payload))
+
+    event_types = (
+        "order.created",
+        "order.incident_reported",
+        "order.payment_confirmed",
+        "order.payment_rejected",
+        "order.payment_reconciliation_required",
+        "order.preparation_status_changed",
+        "order.delivered",
+        "order.reservation_expired",
+        "order.reservation_cancelled",
+        "pickup.credential_issued",
+        "payment.refund_requested",
+    )
+    for event_type in event_types:
+        dispatcher.register(event_type, log_event)
+    return process_outbox_batch(
+        session_factory,
+        dispatcher,
+        batch_size=batch_size,
+        max_attempts=max_attempts,
+    )
 
 
 def run_expiration_cycle(
@@ -93,6 +135,11 @@ def main(argv: Sequence[str] | None = None) -> None:
         type=_positive_int,
         default=_positive_int(os.getenv("UNIFOOD_RESERVATION_WORKER_BATCH_SIZE", "100")),
     )
+    parser.add_argument(
+        "--outbox-max-attempts",
+        type=_positive_int,
+        default=_positive_int(os.getenv("UNIFOOD_OUTBOX_MAX_ATTEMPTS", "8")),
+    )
     args = parser.parse_args(argv)
     if args.interval_seconds <= 0:
         parser.error("--interval-seconds debe ser mayor que cero")
@@ -109,6 +156,13 @@ def main(argv: Sequence[str] | None = None) -> None:
             expired = run_expiration_cycle(SessionLocal, batch_size=args.batch_size)
             if expired:
                 logger.info("Reservas expiradas en el lote: %s", expired)
+            delivered, failed = run_outbox_cycle(
+                SessionLocal,
+                batch_size=args.batch_size,
+                max_attempts=args.outbox_max_attempts,
+            )
+            if delivered or failed:
+                logger.info("Outbox: %s entregados, %s fallidos/reintentables", delivered, failed)
         except Exception:
             logger.exception("Falló un ciclo de expiración; se reintentará en el próximo intervalo.")
         time.sleep(args.interval_seconds)

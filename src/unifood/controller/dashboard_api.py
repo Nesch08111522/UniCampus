@@ -21,6 +21,7 @@ from unifood.controller.dependencies import CurrentPrincipal, require_access
 from unifood.logic_rules.access_rules import Role
 from unifood.persistence.database import get_db
 from unifood.processor.authentication_service import AuthenticatedPrincipal
+from unifood.processor.order_service import OrderConflict, OrderNotAvailable, cancel_assisted_order
 from unifood.processor.dashboard_service import (
     DashboardAuthorizationError,
     DashboardConflict,
@@ -48,6 +49,10 @@ _Cashier = Annotated[
 _CashierRejecter = Annotated[
     AuthenticatedPrincipal,
     Depends(require_access(allowed_roles=(Role.CASHIER.value,), required_permissions=("payments:reject",))),
+]
+_AssistedOrderCanceller = Annotated[
+    AuthenticatedPrincipal,
+    Depends(require_access(allowed_roles=(Role.CASHIER.value,), required_permissions=("orders:assisted_create",))),
 ]
 _PaymentReader = Annotated[
     AuthenticatedPrincipal,
@@ -185,6 +190,23 @@ def reject_payment(
         )
     except (DashboardAuthorizationError, DashboardNotFound, DashboardConflict) as exc:
         raise _translate_error(exc) from exc
+
+
+@router.post("/orders/{order_id}/cancel")
+def cancel_assisted_order_endpoint(
+    order_id: UUID,
+    principal: _AssistedOrderCanceller,
+    csrf_header: str | None = Header(default=None, alias="X-CSRF-Token"),
+    session: Session = Depends(get_db),
+) -> dict[str, object]:
+    _check_csrf(principal, csrf_header)
+    try:
+        result = cancel_assisted_order(session, actor_user_id=principal.user.id, order_id=order_id)
+    except OrderNotAvailable as exc:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Pedido asistido no encontrado.") from exc
+    except (OrderConflict, ValueError) as exc:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from exc
+    return result.__dict__
 
 
 @router.get("/orders/{order_id}/payments")

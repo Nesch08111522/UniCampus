@@ -75,6 +75,8 @@ if ($createdEnv) {
 }
 $envText = Set-EnvSetting -Content $envText -Name "UNIFOOD_MIGRATION_PASSWORD" `
     -Value (New-RandomHex -ByteCount 32) -Placeholders @("local-migration-change-me")
+$envText = Set-EnvSetting -Content $envText -Name "POSTGRES_PORT" `
+    -Value "55433" -Placeholders @("5433")
 if ($createdEnv) {
     $envText = Set-EnvSetting -Content $envText -Name "UNIFOOD_DEMO_SEED" -Value "true"
 }

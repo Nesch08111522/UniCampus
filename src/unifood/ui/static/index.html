@@ -8,10 +8,10 @@
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
     <meta name="description" content="Consulta menús por tanda y organiza tu pedido en UniFood Campus.">
     <title>Estudiantes | UniFood Campus</title>
-    <link rel="stylesheet" href="/static/app.css">
+    <link rel="stylesheet" href="/static/app.css?v=20261206b">
     <link rel="manifest" href="/estudiantes/manifest.webmanifest">
     <link rel="apple-touch-icon" href="/static/assets/unifood-pwa-192.png">
-    <script type="module" src="/static/app.js"></script>
+    <script type="module" src="/static/app.js?v=20261206b"></script>
     <script defer src="/static/student-pwa.js"></script>
   </head>
   <body class="student-app" data-portal="student">
@@ -29,79 +29,25 @@
       <nav class="primary-nav" aria-label="Navegación principal">
         <a href="#menu">Menú</a>
         <a href="#my-order">Mis pedidos</a>
+        <a href="/empleados">Acceso para equipos</a>
+        <a id="order-history-link" href="/student/dashboard" hidden>Historial de pedidos</a>
+        <a id="account-link" href="/estudiantes/cuenta" hidden>Mi cuenta</a>
       </nav>
       <div class="session-area">
         <span id="session-label" class="session-label">Sesión no iniciada</span>
         <button id="install-app-button" class="button button-outline" type="button" hidden>Instalar app</button>
-        <a id="login-link" class="button button-outline" href="/estudiantes/#account">Iniciar sesión</a>
+        <a id="login-link" class="button button-outline" href="/estudiantes/cuenta">Iniciar sesión</a>
         <button id="logout-button" class="button button-quiet" type="button" hidden>Cerrar sesión</button>
       </div>
     </header>
 
     <main id="main-content" class="page-shell">
+      <div id="catalog-preview-banner" class="catalog-preview-banner" hidden><span>Modo vista previa · No se pueden realizar pedidos</span><a id="preview-return" href="/business/dashboard">Volver al panel</a></div>
       <p id="pwa-network-status" class="pwa-network-status" role="status" aria-live="polite" hidden></p>
       <details id="ios-install-help" class="install-help" hidden>
         <summary>Instalar en iPhone o iPad</summary>
         <p>En Safari, toca Compartir y luego “Añadir a pantalla de inicio”.</p>
       </details>
-      <section id="account" class="account-panel" aria-labelledby="account-title">
-        <div class="section-heading compact-heading">
-          <div>
-            <p class="eyebrow">Acceso personal</p>
-            <h2 id="account-title">Inicia sesión</h2>
-          </div>
-        </div>
-        <form id="auth-form" class="auth-form">
-          <div id="display-name-group" class="field-group" hidden>
-            <label for="display-name">Nombre para tu cuenta</label>
-            <input id="display-name" name="display_name" type="text" minlength="2" maxlength="160" autocomplete="name">
-          </div>
-          <div class="field-group">
-            <label for="email">Correo electrónico</label>
-            <input id="email" name="email" type="email" autocomplete="email" inputmode="email" required maxlength="254">
-          </div>
-          <div class="field-group">
-            <label for="password">Contraseña</label>
-            <input id="password" name="password" type="password" autocomplete="current-password" required minlength="12" maxlength="128" aria-describedby="password-help">
-            <small id="password-help">Usa al menos 12 caracteres. Puedes pegarla o usar un gestor de contraseñas.</small>
-          </div>
-          <div class="remember-field">
-            <label class="remember-choice" for="remember-session">
-              <input id="remember-session" name="remember_me" type="checkbox" checked>
-              <span>Mantener sesión iniciada en este dispositivo</span>
-            </label>
-            <small>Hasta 30 días. Desactívalo en un dispositivo compartido.</small>
-          </div>
-          <button id="auth-submit" class="button button-primary button-wide" type="submit">Iniciar sesión</button>
-          <button id="auth-mode-toggle" class="text-button" type="button">Crear una cuenta de estudiante</button>
-          <p id="auth-feedback" class="form-feedback" role="status" aria-live="polite"></p>
-        </form>
-        <div id="account-management" hidden>
-          <form id="password-change-form" class="auth-form" autocomplete="off">
-            <h3>Cambiar contraseña</h3>
-            <div class="field-group">
-              <label for="current-password">Contraseña actual</label>
-              <input id="current-password" name="current_password" type="password" autocomplete="current-password" required maxlength="128">
-            </div>
-            <div class="field-group">
-              <label for="new-password">Nueva contraseña</label>
-              <input id="new-password" name="new_password" type="password" autocomplete="new-password" required minlength="12" maxlength="128">
-            </div>
-            <button class="button button-outline button-wide" type="submit">Actualizar contraseña</button>
-            <p id="password-change-feedback" class="form-feedback" role="status" aria-live="polite"></p>
-          </form>
-          <form id="deactivate-form" class="auth-form" autocomplete="off">
-            <h3>Desactivar cuenta</h3>
-            <p class="helper-copy">La desactivación cierra tus sesiones y bloquea nuevos inicios de sesión.</p>
-            <div class="field-group">
-              <label for="deactivate-password">Confirma tu contraseña</label>
-              <input id="deactivate-password" name="password" type="password" autocomplete="current-password" required maxlength="128">
-            </div>
-            <button class="button button-quiet button-wide" type="submit">Desactivar mi cuenta</button>
-            <p id="deactivate-feedback" class="form-feedback" role="status" aria-live="polite"></p>
-          </form>
-        </div>
-      </section>
       <section class="hero" aria-labelledby="hero-title">
         <div class="hero-copy">
           <p class="eyebrow">Tu cafetería, a tu ritmo</p>
@@ -126,6 +72,11 @@
         </aside>
       </section>
 
+      <section class="student-journey" aria-label="Cómo funciona UniFood">
+        <div><span aria-hidden="true">01</span><p><strong>Explora tu campus</strong><br>Elige tu sede y cafetería.</p></div>
+        <div><span aria-hidden="true">02</span><p><strong>Reserva tu comida</strong><br>Selecciona opciones disponibles.</p></div>
+        <div><span aria-hidden="true">03</span><p><strong>Recoge tu pedido</strong><br>Presenta tu credencial privada.</p></div>
+      </section>
       <section class="selection-bar" aria-label="Seleccionar sede y establecimiento">
         <div class="field-group">
           <label for="site-select">Sede</label>
@@ -196,6 +147,7 @@
             </div>
             <p id="order-payment" class="helper-copy"></p>
             <ul id="order-lines" class="order-lines"></ul>
+            <button id="cancel-order" class="button button-outline" type="button" hidden>Cancelar pedido pendiente</button>
             <div id="credential-panel" class="credential-panel" hidden>
               <p class="credential-warning">El código público no sirve para validar la entrega. La credencial privada solo se genera cuando el pedido está listo y pagado.</p>
               <button id="issue-pickup-credential" class="button button-primary button-wide" type="button">Generar credencial privada</button>
@@ -212,6 +164,66 @@
           </div>
         </section>
       </div>
+      <section id="account" class="account-panel" aria-labelledby="account-title">
+        <a class="account-back" href="/estudiantes/">← Volver al menú</a>
+        <div class="section-heading compact-heading">
+          <div>
+            <p class="eyebrow">Tu cuenta de estudiante</p>
+            <h2 id="account-title">Inicia sesión</h2>
+          </div>
+        </div>
+        <form id="auth-form" class="auth-form">
+          <div id="display-name-group" class="field-group" hidden>
+            <label for="display-name">Nombre para tu cuenta</label>
+            <input id="display-name" name="display_name" type="text" minlength="2" maxlength="160" autocomplete="name">
+          </div>
+          <div class="field-group">
+            <label for="email">Correo electrónico</label>
+            <input id="email" name="email" type="email" autocomplete="email" inputmode="email" required maxlength="254">
+          </div>
+          <div class="field-group">
+            <label for="password">Contraseña</label>
+            <input id="password" name="password" type="password" autocomplete="current-password" required minlength="12" maxlength="128" aria-describedby="password-help">
+            <small id="password-help">Usa al menos 12 caracteres. Puedes pegarla o usar un gestor de contraseñas.</small>
+          </div>
+          <div class="remember-field">
+            <label class="remember-choice" for="remember-session">
+              <input id="remember-session" name="remember_me" type="checkbox" checked>
+              <span>Mantener sesión iniciada en este dispositivo</span>
+            </label>
+            <small>Hasta 30 días. Desactívalo en un dispositivo compartido.</small>
+          </div>
+          <button id="auth-submit" class="button button-primary button-wide" type="submit">Iniciar sesión</button>
+          <button id="auth-mode-toggle" class="text-button" type="button">Crear una cuenta de estudiante</button>
+          <p class="staff-access">¿Trabajas en el campus? <a href="/empleados">Ingresa como equipo</a></p>
+          <p id="auth-feedback" class="form-feedback" role="status" aria-live="polite"></p>
+        </form>
+        <div id="account-management" hidden>
+          <form id="password-change-form" class="auth-form" autocomplete="off">
+            <h3>Cambiar contraseña</h3>
+            <div class="field-group">
+              <label for="current-password">Contraseña actual</label>
+              <input id="current-password" name="current_password" type="password" autocomplete="current-password" required maxlength="128">
+            </div>
+            <div class="field-group">
+              <label for="new-password">Nueva contraseña</label>
+              <input id="new-password" name="new_password" type="password" autocomplete="new-password" required minlength="12" maxlength="128">
+            </div>
+            <button class="button button-outline button-wide" type="submit">Actualizar contraseña</button>
+            <p id="password-change-feedback" class="form-feedback" role="status" aria-live="polite"></p>
+          </form>
+          <form id="deactivate-form" class="auth-form" autocomplete="off">
+            <h3>Desactivar cuenta</h3>
+            <p class="helper-copy">La desactivación cierra tus sesiones y bloquea nuevos inicios de sesión.</p>
+            <div class="field-group">
+              <label for="deactivate-password">Confirma tu contraseña</label>
+              <input id="deactivate-password" name="password" type="password" autocomplete="current-password" required maxlength="128">
+            </div>
+            <button class="button button-quiet button-wide" type="submit">Desactivar mi cuenta</button>
+            <p id="deactivate-feedback" class="form-feedback" role="status" aria-live="polite"></p>
+          </form>
+        </div>
+      </section>
       <p id="global-status" class="visually-hidden" role="status" aria-live="polite"></p>
     </main>
 

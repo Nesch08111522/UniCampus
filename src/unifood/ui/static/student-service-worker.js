@@ -1,4 +1,4 @@
-const CACHE_NAME = "unifood-student-shell-v1";
+const CACHE_NAME = "unifood-student-shell-v9";
 const SHELL_ASSETS = [
   "/estudiantes/",
   "/estudiantes/manifest.webmanifest",
@@ -6,6 +6,7 @@ const SHELL_ASSETS = [
   "/static/app.js",
   "/static/student-pwa.js",
   "/static/assets/campus-food-hero.jpg",
+  "/static/assets/campus-lunch.png",
   "/static/assets/unifood-pwa-192.png",
   "/static/assets/unifood-pwa-512.png",
 ];
@@ -52,7 +53,7 @@ self.addEventListener("fetch", (event) => {
 
   if (STATIC_ASSETS.has(url.pathname) || url.pathname === "/estudiantes/manifest.webmanifest") {
     event.respondWith(
-      caches.match(request, { ignoreSearch: true }).then((cached) => {
+      caches.match(request).then((cached) => {
         if (cached) return cached;
         return fetch(request).then((response) => {
           if (response.ok && response.type === "basic") {

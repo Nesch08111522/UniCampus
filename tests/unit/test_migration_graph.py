@@ -45,7 +45,7 @@ def test_kds_preparation_revision_is_the_single_head() -> None:
     config.set_main_option("script_location", str(ROOT / "db" / "migrations"))
     scripts = ScriptDirectory.from_config(config)
     heads = scripts.get_heads()
-    assert heads == ["0014_phase12_reporting"]
+    assert heads == ["0016_assisted_order_cancellation"]
 
 
 def test_phase12_reporting_indexes_match_sqlalchemy_metadata() -> None:
@@ -314,7 +314,7 @@ def test_full_migration_chain_from_legacy_initial_schema_on_postgres() -> None:
         finally:
             target_engine.dispose()
 
-        assert current_revision == "0014_phase12_reporting"
+        assert current_revision == "0016_assisted_order_cancellation"
         assert {
             "preparation_started_at",
             "ready_at",

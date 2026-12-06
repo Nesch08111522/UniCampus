@@ -9,7 +9,7 @@ services:
       UNIFOOD_APP_PASSWORD: ${UNIFOOD_APP_PASSWORD:-local-app-change-me}
       UNIFOOD_MIGRATION_PASSWORD: ${UNIFOOD_MIGRATION_PASSWORD:-local-migration-change-me}
     ports:
-      - "127.0.0.1:${POSTGRES_PORT:-5433}:5432"
+      - "127.0.0.1:${POSTGRES_PORT:-55433}:5432"
     volumes:
       - unifood_pgdata:/var/lib/postgresql/data
       - ./db/init:/docker-entrypoint-initdb.d:ro

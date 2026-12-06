@@ -60,6 +60,8 @@ def create_order(
     session: Session = Depends(get_db),
 ) -> OrderCreateResponse:
     _require_csrf(principal, csrf_header)
+    if principal.role != Role.STUDENT.value or not principal.has_permission("orders:create"):
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Solo las cuentas de estudiante pueden realizar este pedido.")
     try:
         result = create_student_order(
             session,

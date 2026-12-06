@@ -6,8 +6,8 @@
     <meta name="theme-color" content="#18332e">
     <meta name="description" content="Administra la oferta, las tandas y el personal de tu concesionario en UniFood Campus.">
     <title>Gestión del concesionario | UniFood Campus</title>
-    <link rel="stylesheet" href="/static/app.css">
-    <script defer src="/static/business-admin.js"></script>
+  <link rel="stylesheet" href="/static/app.css?v=20261206b">
+  <script defer src="/static/business-admin.js?v=20261206"></script>
   </head>
   <body class="dashboard-page admin-page" data-role="">
     <a class="skip-link" href="#admin-main">Saltar al contenido</a>
@@ -28,17 +28,19 @@
     </header>
     <div class="dashboard-layout">
       <aside class="dashboard-rail" aria-label="Secciones administrativas">
-        <p class="dashboard-rail-label">TU OPERACIÓN</p>
-        <p class="dashboard-role-name">Catálogo y servicio</p>
+        <p class="dashboard-rail-label">ESPACIO ACTIVO</p>
+        <p class="dashboard-role-name">Administración del concesionario</p>
         <nav class="dashboard-nav" aria-label="Navegación secundaria">
-          <a class="dashboard-nav-link is-current" href="#establishments-section">Establecimientos</a>
-          <a class="dashboard-nav-link" href="#products-section">Productos y categorías</a>
-          <a class="dashboard-nav-link" href="#batches-section">Tandas y disponibilidad</a>
-          <a class="dashboard-nav-link" href="#staff-section">Personal operativo</a>
+          <a class="dashboard-nav-link" href="/business/dashboard">Resumen</a>
+          <a class="dashboard-nav-link" href="/business/dashboard#work">Actividad reciente</a>
+          <a class="dashboard-nav-link is-current" href="/business/catalog" aria-current="page">Gestión de catálogo</a>
+          <a class="dashboard-nav-link" href="/business/reports">Reporte de ventas</a>
+          <a class="dashboard-nav-link" href="/catalog">Vista previa del catálogo</a>
         </nav>
         <p class="dashboard-rail-note">Los cambios quedan dentro del concesionario y se registran con la cuenta responsable.</p>
       </aside>
       <main id="admin-main" class="dashboard-main">
+        <nav class="admin-section-tabs" aria-label="Secciones del catálogo"><a href="#establishments-section">Establecimientos</a><a href="#products-section">Productos y categorías</a><a href="#batches-section">Tandas</a><a href="#staff-section">Personal</a></nav>
         <section class="dashboard-intro" aria-labelledby="admin-title">
           <div>
             <p class="eyebrow">Administración · UniFood Campus</p>
@@ -120,6 +122,7 @@
           <div class="section-heading"><div><p class="eyebrow">Porciones y capacidad</p><h2 id="batches-title">Tandas de atención</h2></div></div>
           <form id="batch-form" class="admin-panel admin-form">
             <h3>Programar una tanda</h3>
+            <p class="helper-copy">Puedes crear varias tandas para el mismo local, por ejemplo desayuno y almuerzo. Define sus fechas y horarios; después asigna las porciones de cada producto en la tarjeta de la tanda. Los horarios usan la zona horaria de este dispositivo.</p>
             <div class="admin-form-grid admin-form-grid-three">
               <div class="field-group"><label for="batch-name">Nombre</label><input id="batch-name" maxlength="120" required></div>
               <div class="field-group"><label for="batch-start">Desde</label><input id="batch-start" type="datetime-local" required></div>

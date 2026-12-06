@@ -1,6 +1,7 @@
 const API = "/api/v1";
 const state = { principal: null, establishments: [], establishmentId: "", categories: [], products: [], batches: [] };
 const el = (id) => document.getElementById(id);
+let resourceRequest = 0;
 
 function node(tag, className, text) {
   const item = document.createElement(tag);
@@ -99,6 +100,7 @@ async function loadEstablishments(preferred = "") {
 }
 
 async function selectEstablishment(id) {
+  resourceRequest++;
   state.establishmentId = id || "";
   const establishment = state.establishments.find((item) => item.id === state.establishmentId);
   el("admin-context").textContent = establishment ? `${establishment.name} · ${establishment.address || "Ubicación por definir"}` : "Selecciona un establecimiento.";
@@ -114,10 +116,13 @@ async function selectEstablishment(id) {
 }
 
 async function loadResourceLists() {
+  const request = ++resourceRequest;
+  const establishmentId = state.establishmentId;
   const [categories, products, batches, staff] = await Promise.all([
     api(establishPath("/categories")), api(establishPath("/products")),
     api(establishPath("/batches")), api(establishPath("/staff")),
   ]);
+  if (request !== resourceRequest || establishmentId !== state.establishmentId) return;
   state.categories = categories || [];
   state.products = products || [];
   state.batches = batches || [];
@@ -144,6 +149,13 @@ function renderCategories() {
         await api(establishPath(`/categories/${encodeURIComponent(category.id)}`), { method: "PATCH", body: { is_active: false } });
         await loadResourceLists();
         feedback("category-feedback", "Categoría desactivada.", "success");
+      } catch (error) { feedback("category-feedback", error.message); }
+    }));
+    else card.append(actionButton("Reactivar", async () => {
+      try {
+        await api(establishPath(`/categories/${encodeURIComponent(category.id)}`), { method: "PATCH", body: { is_active: true } });
+        await loadResourceLists();
+        feedback("category-feedback", "Categoría reactivada.", "success");
       } catch (error) { feedback("category-feedback", error.message); }
     }));
     container.append(card);
@@ -200,6 +212,13 @@ function renderProducts() {
         feedback("product-feedback", "Producto desactivado; ya no se ofrecerá en pedidos nuevos.", "success");
       } catch (error) { feedback("product-feedback", error.message); }
     }, "button-quiet"));
+    else card.append(actionButton("Reactivar", async () => {
+      try {
+        await api(establishPath(`/products/${encodeURIComponent(product.id)}`), { method: "PATCH", body: { is_active: true } });
+        await loadResourceLists();
+        feedback("product-feedback", "Producto reactivado.", "success");
+      } catch (error) { feedback("product-feedback", error.message); }
+    }));
     container.append(card);
   }
 }
@@ -215,10 +234,11 @@ function renderBatches() {
     const start = new Date(batch.starts_at);
     const end = new Date(batch.ends_at);
     const card = recordCard(batch.name, [
-      `${new Intl.DateTimeFormat("es-PE", { dateStyle: "medium", timeStyle: "short" }).format(start)} – ${new Intl.DateTimeFormat("es-PE", { timeStyle: "short" }).format(end)}`,
+      `${new Intl.DateTimeFormat("es-PE", { dateStyle: "medium", timeStyle: "short" }).format(start)} – ${new Intl.DateTimeFormat("es-PE", { dateStyle: "medium", timeStyle: "short" }).format(end)}`,
       batch.max_orders ? `Cupo: ${batch.max_orders} pedidos` : "Sin cupo máximo configurado",
       batch.is_active ? "Activa" : "Desactivada",
     ]);
+    card.classList.add("admin-batch-record");
     const inventoryForm = node("form", "admin-inventory-form");
     const productLabel = node("label", "field-group", "Producto");
     const productSelect = node("select", "");
@@ -235,7 +255,12 @@ function renderBatches() {
     quantityInput.min = "0";
     quantityInput.max = "100000";
     quantityInput.required = true;
-    quantityInput.value = "0";
+    const updateInventoryQuantity = () => {
+      const line = (batch.inventory || []).find((entry) => entry.product_id === productSelect.value);
+      quantityInput.value = line ? String(line.available_quantity) : "0";
+    };
+    productSelect.addEventListener("change", updateInventoryQuantity);
+    updateInventoryQuantity();
     quantityLabel.append(quantityInput);
     const quantityButton = node("button", "button button-outline", "Guardar disponibilidad");
     quantityButton.type = "submit";
@@ -263,6 +288,13 @@ function renderBatches() {
         await api(establishPath(`/batches/${encodeURIComponent(batch.id)}`), { method: "PATCH", body: { is_active: false } });
         await loadResourceLists();
         feedback("batch-feedback", "Tanda suspendida.", "success");
+      } catch (error) { feedback("batch-feedback", error.message); }
+    }));
+    else card.append(actionButton("Reactivar tanda", async () => {
+      try {
+        await api(establishPath(`/batches/${encodeURIComponent(batch.id)}`), { method: "PATCH", body: { is_active: true } });
+        await loadResourceLists();
+        feedback("batch-feedback", "Tanda reactivada.", "success");
       } catch (error) { feedback("batch-feedback", error.message); }
     }));
     container.append(card);

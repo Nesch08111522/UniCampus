@@ -343,6 +343,8 @@ h2 { margin-bottom: 0; font-size: clamp(1.35rem, 2.8vw, 1.9rem); line-height: 1.
 .admin-list-wide { grid-template-columns: repeat(auto-fit, minmax(min(310px, 100%), 1fr)); margin-top: 1rem; }
 .admin-record { display: flex; min-width: 0; align-items: flex-start; gap: 0.75rem; padding: 0.9rem; border: 1px solid var(--line); border-radius: var(--radius-sm); background: #fff; }
 .admin-record-copy { min-width: 0; flex: 1; }
+.admin-batch-record { display: grid; grid-template-columns: minmax(0, 1fr); }
+.admin-batch-record .admin-action { justify-self: start; }
 .admin-record h4 { margin: 0 0 0.3rem; overflow-wrap: anywhere; font-size: 1rem; }
 .admin-record p { margin: 0.15rem 0; color: var(--ink-soft); font-size: 0.9rem; overflow-wrap: anywhere; }
 .admin-action { min-height: 44px; flex: 0 0 auto; padding-inline: 0.8rem; }
@@ -373,6 +375,9 @@ h2 { margin-bottom: 0; font-size: clamp(1.35rem, 2.8vw, 1.9rem); line-height: 1.
 
 /* Fase 9: KDS de alta legibilidad para tableta */
 .dashboard-page[data-role="kitchen"] .dashboard-work-list { grid-template-columns: repeat(auto-fit, minmax(min(350px, 100%), 1fr)); }
+.kitchen-group { min-width: 0; display: grid; align-content: start; gap: 0.75rem; }
+.kitchen-group-heading { margin: 0; padding: 0.75rem; border-radius: var(--radius-sm); background: #243c31; color: #fff; font-size: 1.15rem; }
+.kitchen-group-list { display: grid; align-content: start; gap: 1rem; }
 .kitchen-ticket { display: grid; align-content: start; gap: 0.9rem; padding: clamp(1rem, 2vw, 1.35rem); border: 1px solid var(--line); border-left: 6px solid var(--leaf); border-radius: var(--radius-md); background: var(--surface); box-shadow: var(--shadow); }
 .kitchen-ticket[data-status="in_preparation"] { border-left-color: var(--maize); }
 .kitchen-ticket[data-status="ready"] { border-left-color: var(--leaf-deep); }
@@ -485,6 +490,62 @@ h2 { margin-bottom: 0; font-size: clamp(1.35rem, 2.8vw, 1.9rem); line-height: 1.
   .support-pagination { justify-content: space-between; }
 }
 
+
+/* Una portada más visual, manteniendo legibles las acciones del menú. */
+.student-app { background: #f7f8f3; }
+.student-app .site-header { box-shadow: 0 8px 30px rgba(24, 51, 46, .06); }
+.student-app .hero {
+  position: relative;
+  overflow: hidden;
+  isolation: isolate;
+  margin: 1rem 0 2rem;
+  padding: clamp(2rem, 5vw, 4.5rem);
+  border-radius: 28px;
+  background: linear-gradient(90deg, rgba(13, 42, 34, .96), rgba(13, 42, 34, .78) 55%, rgba(13, 42, 34, .40)), url('/static/assets/campus-lunch.png') center / cover;
+  box-shadow: 0 20px 50px rgba(24, 51, 46, .16);
+}
+.student-app .hero h1, .student-app .hero .eyebrow { color: #fffdf6; }
+.student-app .hero-lede, .student-app .hero-note { color: #edf4e9; }
+.student-app .receipt-card { background: rgba(255, 253, 246, .96); }
+.student-app .selection-bar, .student-app .cart-panel, .student-app .account-panel, .student-app .tracking-panel { box-shadow: 0 12px 35px rgba(24, 51, 46, .07); }
+.student-app .menu-card { transition: transform .2s ease, box-shadow .2s ease; box-shadow: 0 8px 24px rgba(24, 51, 46, .05); }
+.student-app .menu-card:hover { transform: translateY(-3px); box-shadow: 0 16px 32px rgba(24, 51, 46, .11); }
+.staff-access { margin: .5rem 0 0; color: #465b50; font-size: .9rem; }
+.staff-access a { color: #245a43; font-weight: 700; }
+.dashboard-page .dashboard-intro { box-shadow: 0 12px 30px rgba(24, 51, 46, .07); border-top: 5px solid #99702d; }
+.dashboard-page .dashboard-rail { background: linear-gradient(155deg, #193d32, #102923); }
+.dashboard-page .dashboard-work-section { background: #f0f5f0; }
+.dashboard-page[data-role="kitchen"] .dashboard-intro { border-top-color: #b04b2f; background: linear-gradient(120deg, #f9e7dc, #fffaf4); }
+.dashboard-page[data-role="cashier"] .dashboard-intro { border-top-color: #927025; background: linear-gradient(120deg, #f8edce, #fffdf7); }
+.dashboard-page[data-role="delivery"] .dashboard-intro { border-top-color: #246b68; background: linear-gradient(120deg, #dcefeb, #fbfdfb); }
+.dashboard-page[data-role="student"] .dashboard-intro { border-top-color: #42704c; background: linear-gradient(120deg, #e2efdd, #fcfdf9); }
+.dashboard-page :focus-visible, .student-app :focus-visible { outline: 3px solid #a24b15; outline-offset: 3px; }
+.student-app .account-panel { width: 100%; }
+.student-app .hero { min-height: 450px; margin-top: 1.5rem; }
+.student-app .hero h1 { font-size: clamp(2.8rem, 6vw, 5.3rem); max-width: 11ch; line-height: 1.02; }
+.student-app .hero .button-primary { background: #f3ca75; color: #17352b; }
+.student-app .hero .button-primary:hover { background: #ffdb90; }
+.student-app .receipt-card { border-radius: 20px; transform: rotate(1deg); }
+.student-journey { display: grid; grid-template-columns: repeat(3, 1fr); gap: 1rem; margin: 0 0 2rem; }
+.student-journey > div { display: flex; align-items: center; gap: 1rem; padding: 1.25rem; border: 1px solid #d8e4d9; border-radius: 18px; background: #eef4e8; }
+.student-journey > div:nth-child(2) { background: #fbefd7; border-color: #ead9b7; }
+.student-journey > div:nth-child(3) { background: #f9e9e1; border-color: #ecd1c4; }
+.student-journey span { display: grid; flex: 0 0 48px; width: 48px; height: 48px; place-items: center; border-radius: 50%; background: #1b4938; color: #fff; font-weight: 800; }
+.student-journey p { margin: 0; color: #405650; font-size: .9rem; }
+.student-journey strong { color: #18332e; font-size: 1rem; }
+.student-app .selection-bar { background: #173d31; border: 0; padding: 1.5rem; border-radius: 20px; }
+.student-app .selection-bar label, .student-app .selection-bar .inline-status { color: #fff; }
+.student-app .content-grid { gap: 1.5rem; padding: 3rem 0; }
+.student-app .menu-card { border-radius: 20px; border-top: 5px solid #dda84b; padding: 1.5rem; }
+.student-app .cart-panel { border-radius: 22px; border-top: 5px solid #28785b; }
+.dashboard-page { background: #eef2e9; }
+.dashboard-page .dashboard-layout { gap: clamp(1rem, 2.5vw, 2.5rem); }
+.dashboard-page .dashboard-rail { border-radius: 22px; padding: 1.5rem; }
+.dashboard-page .dashboard-intro { border-radius: 24px; }
+.dashboard-page .metric-card, .dashboard-page .work-card, .dashboard-page .admin-panel { border-radius: 16px; box-shadow: 0 8px 22px rgba(20, 48, 38, .06); }
+.dashboard-page .dashboard-nav-link.is-current { background: #e8c878; color: #17352b; }
+@media (max-width: 700px) { .student-journey { grid-template-columns: 1fr; gap: .6rem; } .student-journey > div { padding: .8rem 1rem; } .student-app .hero { min-height: 0; } .student-app .receipt-card { transform: none; } }
+@media (prefers-reduced-motion: reduce) { .student-app .menu-card { transition: none; } }
 
 /* UniFood Campus: portada de acceso inmersiva, separada de las pantallas operativas */
 .login-immersive {
@@ -685,3 +746,76 @@ h2 { margin-bottom: 0; font-size: clamp(1.35rem, 2.8vw, 1.9rem); line-height: 1.
 @media (prefers-reduced-motion: reduce) {
   .login-immersive .login-story-link { transition: none; }
 }
+
+/* Sistema visual compartido: estructura cálida para todas las áreas. */
+.student-app { background: #f7f3e9; }
+.student-app .site-header { background: #fffdf7; border-bottom: 1px solid #e9decb; }
+.student-app .brand-mark { background: #184735; color: #fff; }
+.student-app .hero { min-height: 500px; border-radius: 30px; }
+.student-app .hero .eyebrow { color: #ffe2a5; }
+.student-app .receipt-card { padding: 1.7rem; border: 0; border-radius: 18px; box-shadow: 0 18px 40px rgba(8, 27, 21, .2); }
+.student-app .selection-bar { box-shadow: 0 16px 35px rgba(20, 55, 42, .18); }
+.student-app .menu-card { overflow: hidden; background: #fffdf8; }
+.menu-card-image { display: block; width: calc(100% + 3rem); height: 180px; margin: -1.5rem -1.5rem 1.2rem; object-fit: cover; background: #ebe9df; }
+.student-app .menu-card .button { border-color: #276548; color: #174f38; }
+.student-app .cart-panel { background: #fffdf6; box-shadow: 0 16px 38px rgba(43, 63, 43, .10); }
+.student-app .account-panel { background: #fffdf8; border-color: #dfd9c8; }
+.student-app .tracking-panel { background: #e6f0e4; border-color: #c5dac9; }
+.student-app .site-footer { background: #18382e; color: #edf5ea; border: 0; }
+.student-app .site-footer a { color: #ffe0a0; }
+
+.dashboard-page { background: #eaf0e8; }
+.dashboard-page .dashboard-header { background: #fffdf7; border-bottom: 1px solid #d9e4d9; }
+.dashboard-page .dashboard-layout { width: min(1540px, calc(100% - 2rem)); }
+.dashboard-page .dashboard-rail { background: linear-gradient(160deg, #214c3d, #102b24); color: #fff; }
+.dashboard-page .dashboard-rail-label { color: #eecb7d; }
+.dashboard-page .dashboard-nav-link { border: 1px solid transparent; }
+.dashboard-page .dashboard-nav-link:hover { background: #315d4d; color: #fff; }
+.dashboard-page .dashboard-nav-link.is-current { background: #efcd80; color: #17382d; }
+.dashboard-page .dashboard-intro { position: relative; overflow: hidden; min-height: 205px; border: 0; border-left: 6px solid #bd8736; background: #f7eedb; }
+.dashboard-page .dashboard-intro h1 { max-width: 21ch; color: #18382e; }
+.dashboard-page .metric-card { border: 1px solid #d5e1d4; border-top: 4px solid #b47c2b; background: #fffdf8; }
+.dashboard-page .metric-card:nth-child(2) { border-top-color: #ba5b42; }
+.dashboard-page .metric-card:nth-child(3) { border-top-color: #28755d; }
+.dashboard-page .dashboard-work-section { border: 1px solid #ceded0; border-radius: 22px; background: #dceadf; }
+.dashboard-page .work-card, .dashboard-page .kitchen-ticket, .dashboard-page .admin-panel { background: #fffdf8; border-color: #d8e0d5; }
+.dashboard-page .kitchen-ticket { border-left: 6px solid #bc693f; }
+.dashboard-page .kitchen-ticket[data-status="in_preparation"] { border-left-color: #bd8736; }
+.dashboard-page .kitchen-ticket[data-status="ready"] { border-left-color: #2b7957; }
+.dashboard-page .kitchen-group-heading { background: #193e31; border-radius: 12px; }
+.dashboard-page[data-role="cashier"] .dashboard-intro { background: #f9eacb; border-left-color: #a66f1c; }
+.dashboard-page[data-role="kitchen"] .dashboard-intro { background: #f8e4d8; border-left-color: #a64c2c; }
+.dashboard-page[data-role="delivery"] .dashboard-intro { background: #d8ece7; border-left-color: #217063; }
+.dashboard-page[data-role="student"] .dashboard-intro { background: #e2edd6; border-left-color: #48733d; }
+.dashboard-page.admin-page .dashboard-intro { background: #e4efdc; border-left-color: #477653; }
+.dashboard-page .admin-section { margin-top: 1.8rem; }
+.dashboard-page .admin-panel { box-shadow: 0 10px 30px rgba(31, 65, 47, .07); }
+.dashboard-page .dashboard-footer { background: #18382e; color: #edf5ea; border: 0; }
+.dashboard-page .button-primary { background: #1e694b; }
+.dashboard-page .button-primary:hover:not(:disabled) { background: #154c36; }
+.dashboard-page :focus-visible, .student-app :focus-visible { outline: 3px solid #a2470d; outline-offset: 3px; }
+@media (max-width: 760px) {
+  .student-app .hero { min-height: 0; }
+  .dashboard-page .dashboard-intro { min-height: 0; }
+  .dashboard-page .dashboard-layout { width: min(100% - 1.2rem, 1540px); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .student-app .menu-card { transition: none; }
+}
+
+/* Cuenta separada y catálogo de consulta para personal. */
+.student-app:not(.account-view) #account { display: none; }
+.student-app.account-view .hero, .student-app.account-view .student-journey,
+.student-app.account-view .selection-bar, .student-app.account-view .content-grid,
+.student-app.account-view .support-grid { display: none; }
+.student-app.account-view #account { margin: 3rem auto 5rem; max-width: 48rem; padding: clamp(1.5rem, 4vw, 2.5rem); }
+.account-back { display: inline-flex; margin-bottom: 1.5rem; font-weight: 700; }
+.catalog-preview-banner { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 1rem; margin-top: 1rem; padding: 1rem 1.25rem; border-radius: 12px; background: #e8f1dc; color: #183d2c; font-weight: 700; }
+.catalog-preview-banner a { color: #144a35; }
+.catalog-preview .cart-panel, .catalog-preview .support-grid, .catalog-preview .menu-card .button,
+.catalog-preview #account-link { display: none !important; }
+.catalog-preview .primary-nav a[href="#my-order"], .catalog-preview .student-journey { display: none; }
+.catalog-preview .content-grid { grid-template-columns: minmax(0, 1fr); }
+.admin-section-tabs { display: flex; flex-wrap: wrap; gap: .5rem; margin-bottom: 1rem; }
+.admin-section-tabs a { display: inline-flex; min-height: 44px; align-items: center; padding: .55rem .9rem; border: 1px solid #a3b9a7; border-radius: 10px; background: #fffdf8; color: #194d39; font-weight: 700; text-decoration: none; }
+.admin-section-tabs a:hover { background: #e2efdf; }

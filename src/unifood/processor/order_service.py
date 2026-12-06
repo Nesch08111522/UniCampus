@@ -221,16 +221,18 @@ def expire_due_reservations(
 
 
 def cancel_student_order(
-    session: Session, *, user_id: UUID, order_id: UUID
+    session: Session, *, user_id: UUID, order_id: UUID, channel: str = "digital"
 ) -> OrderCancellationResult:
-    """Cancel one owner's unpaid order and release its reservation atomically."""
+    """Cancel one unpaid order and release its reservation atomically."""
+    if channel not in {"digital", "assisted"}:
+        raise ValueError("El canal de cancelación no es válido.")
     postgresql = session.bind is not None and session.bind.dialect.name == "postgresql"
     with session.begin():
         set_rls_context(session, user_id=user_id)
         order_query = select(Order).where(
             Order.id == order_id,
             Order.user_id == user_id,
-            Order.channel == "digital",
+            Order.channel == channel,
         )
         # PostgreSQL's SECURITY DEFINER function owns the row locks; FOR UPDATE
         # here would also require the runtime role's UPDATE RLS policy.
@@ -337,6 +339,18 @@ def cancel_student_order(
         )
         session.flush()
         return OrderCancellationResult(id=str(order.id), status=order.status, replayed=False)
+
+
+def cancel_assisted_order(
+    session: Session, *, actor_user_id: UUID, order_id: UUID
+) -> OrderCancellationResult:
+    """Cancel a cashier-created unpaid order in the actor's active context."""
+    return cancel_student_order(
+        session,
+        user_id=actor_user_id,
+        order_id=order_id,
+        channel="assisted",
+    )
 
 
 def _receipt(order: Order, pickup_credential: str | None, *, replayed: bool) -> OrderCreationResult:

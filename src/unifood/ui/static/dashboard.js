@@ -66,7 +66,7 @@ const PAYMENT_METHODS = [
   ["other", "Otro medio verificado"],
 ];
 
-const state = { role: null, loading: false, csrf: null };
+const state = { role: null, loading: false, csrf: null, refreshFailed: false, actionPending: false, pendingRefresh: false, showAllActivity: false };
 const el = (id) => document.getElementById(id);
 let stopActiveCamera = null;
 
@@ -113,6 +113,147 @@ function setFeedback(message, kind = "info") {
   const target = el("dashboard-feedback");
   target.textContent = message || "";
   target.dataset.kind = message ? kind : "";
+}
+
+const assistedOrderSection = document.getElementById("assisted-order");
+const assistedStorageKey = assistedOrderSection
+  ? `unifood.assisted.v1.${assistedOrderSection.dataset.userId}.${assistedOrderSection.dataset.establishmentId}` : "";
+let pendingAssisted = null;
+try {
+  const saved = JSON.parse(sessionStorage.getItem(assistedStorageKey) || "null");
+  if (saved && typeof saved.key === "string" && saved.key.length >= 8
+    && Array.isArray(saved.payload?.lines) && saved.payload.lines.length === 1) pendingAssisted = saved;
+} catch { /* El reintento se mantiene en memoria si el almacenamiento no está disponible. */ }
+
+function syncAssistedRetry() {
+  if (!assistedOrderSection) return;
+  const select = el("assisted-product");
+  const quantity = el("assisted-quantity");
+  const button = el("assisted-order-submit");
+  if (pendingAssisted) {
+    select.disabled = true;
+    quantity.disabled = true;
+    button.textContent = "Reintentar pedido asistido";
+    setAssistedFeedback(`Resultado pendiente para ${pendingAssisted.description}. Reintenta con la misma solicitud para evitar duplicados.`, "warning");
+  } else {
+    quantity.disabled = false;
+    button.textContent = "Registrar pedido asistido";
+  }
+}
+
+function saveAssistedRetry() {
+  try {
+    if (pendingAssisted) sessionStorage.setItem(assistedStorageKey, JSON.stringify(pendingAssisted));
+    else sessionStorage.removeItem(assistedStorageKey);
+    return true;
+  } catch { return false; }
+}
+
+function setAssistedFeedback(message, kind = "info") {
+  const target = document.getElementById("assisted-order-feedback");
+  if (!target) return;
+  target.textContent = message || "";
+  target.dataset.kind = message ? kind : "";
+}
+
+async function loadAssistedMenu() {
+  if (!assistedOrderSection) return;
+  const select = document.getElementById("assisted-product");
+  const establishmentId = assistedOrderSection.dataset.establishmentId;
+  if (!establishmentId) {
+    select.replaceChildren(node("option", "", "Selecciona un establecimiento autorizado"));
+    select.disabled = true;
+    setAssistedFeedback("No hay un establecimiento activo en este contexto.", "warning");
+    return;
+  }
+  try {
+    const response = await fetch(`${API}/catalog/establishments/${encodeURIComponent(establishmentId)}/menu`, {
+      credentials: "same-origin",
+    });
+    const result = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(result.detail || "No se pudo cargar el menú activo.");
+    const items = Array.isArray(result.items) ? result.items : [];
+    select.replaceChildren(node("option", "", items.length ? "Selecciona un producto" : "No hay productos disponibles"));
+    for (const item of items) {
+      const option = node("option", "", `${item.name} · ${money(item.price_cents)} · ${item.available_quantity} disponibles`);
+      option.value = `${item.product_id}:${item.batch_id}`;
+      option.dataset.productId = item.product_id;
+      option.dataset.batchId = item.batch_id;
+      option.dataset.availableQuantity = String(item.available_quantity || 0);
+      select.append(option);
+    }
+    select.disabled = items.length === 0 || Boolean(pendingAssisted);
+    setAssistedFeedback(items.length ? "Menú cargado desde el establecimiento activo." : "No hay productos disponibles en una tanda activa.", "info");
+    syncAssistedRetry();
+  } catch (error) {
+    select.replaceChildren(node("option", "", "No se pudo cargar el menú"));
+    select.disabled = true;
+    setAssistedFeedback(error.message || "No se pudo cargar el menú.", "warning");
+    syncAssistedRetry();
+  }
+}
+
+async function submitAssistedOrder(event) {
+  event.preventDefault();
+  const form = event.currentTarget;
+  const select = document.getElementById("assisted-product");
+  const option = select.selectedOptions[0];
+  const quantity = Number(document.getElementById("assisted-quantity").value);
+  const button = document.getElementById("assisted-order-submit");
+  if (!pendingAssisted && (!option?.dataset.productId || !Number.isInteger(quantity) || quantity < 1 || quantity > 30)) {
+    setAssistedFeedback("Selecciona un producto y una cantidad válida.", "warning");
+    return;
+  }
+  const available = Number(option?.dataset.availableQuantity || 0);
+  if (!pendingAssisted && quantity > available) {
+    setAssistedFeedback(`La cantidad supera la disponibilidad actual (${available}).`, "warning");
+    return;
+  }
+  if (!pendingAssisted) {
+    const bytes = new Uint8Array(16);
+    try { crypto.getRandomValues(bytes); } catch {
+      setAssistedFeedback("El navegador no puede generar una clave segura para el pedido.", "warning");
+      return;
+    }
+    pendingAssisted = {
+      key: Array.from(bytes, (value) => value.toString(16).padStart(2, "0")).join(""),
+      payload: { lines: [{ product_id: option.dataset.productId, batch_id: option.dataset.batchId, quantity }] },
+      description: `${quantity} × ${option.textContent}`,
+    };
+    if (!saveAssistedRetry()) setFeedback("No se pudo guardar el reintento en esta pestaña; no la cierres ni recargues.", "warning");
+  }
+  syncAssistedRetry();
+  button.disabled = true;
+  setAssistedFeedback("Registrando pedido y reservando inventario…", "info");
+  try {
+    const response = await fetch(`${API}/orders/assisted`, {
+      method: "POST", credentials: "same-origin",
+      headers: { "Content-Type": "application/json", "X-CSRF-Token": state.csrf || csrfCookie(), "Idempotency-Key": pendingAssisted.key },
+      body: JSON.stringify(pendingAssisted.payload),
+    });
+    const result = await response.json().catch(() => ({}));
+    if (!response.ok) {
+      if (response.status >= 400 && response.status < 500 && response.status !== 401 && response.status !== 403) {
+        pendingAssisted = null;
+        saveAssistedRetry();
+        syncAssistedRetry();
+        await loadAssistedMenu();
+      }
+      throw new Error(typeof result.detail === "string" ? result.detail : `No se pudo registrar el pedido (HTTP ${response.status}).`);
+    }
+    pendingAssisted = null;
+    saveAssistedRetry();
+    syncAssistedRetry();
+    form.reset();
+    document.getElementById("assisted-quantity").value = "1";
+    await loadAssistedMenu();
+    setAssistedFeedback(`Pedido ${result.public_code || ""} registrado. La reserva queda pendiente de pago.`, "success");
+    await loadDashboard({ silent: true, force: true });
+  } catch (error) {
+    setAssistedFeedback(`${error.message || "No se pudo registrar el pedido."}${pendingAssisted ? " Reintenta la misma solicitud." : ""}`, "warning");
+  } finally {
+    button.disabled = false;
+  }
 }
 
 function showSessionAlert(statusCode, message) {
@@ -166,6 +307,17 @@ function orderStatus(order) {
 
 function addCashierAction(card, order) {
   if (order.status !== "pending_payment" || order.payment_status !== "pending") return;
+  if (order.channel === "assisted") {
+    const cancelButton = node("button", "button button-outline button-wide", "Cancelar pedido asistido");
+    cancelButton.type = "button";
+    cancelButton.addEventListener("click", async () => {
+      if (!window.confirm(`¿Cancelar el pedido ${order.public_code} y liberar su reserva?`)) return;
+      cancelButton.disabled = true;
+      const cancelled = await postOrderAction(`/dashboard/orders/${encodeURIComponent(order.id)}/cancel`, {}, cancelButton);
+      if (cancelled) await loadAssistedMenu();
+    });
+    card.append(cancelButton);
+  }
   const form = node("form", "order-action-form cashier-action");
   const methodField = node("label", "field-group action-field", "Medio de pago verificado");
   const select = node("select", "");
@@ -439,7 +591,7 @@ function addDeliveryAction(card, order) {
   camera.muted = true;
   camera.hidden = true;
   camera.setAttribute("aria-label", "Vista previa de cámara para escanear el QR privado");
-  const scanStatus = node("p", "helper-copy delivery-scan-status", "Puedes escribir la credencial privada o escanear el QR con la cámara.");
+  const scanStatus = node("p", "helper-copy delivery-scan-status", "Escanea el QR privado del estudiante o escribe la credencial de 43 caracteres. El código público no sirve para entregar.");
   scanStatus.setAttribute("role", "status");
   scanStatus.setAttribute("aria-live", "polite");
   const scanControls = node("div", "delivery-scan-controls");
@@ -475,24 +627,29 @@ function addDeliveryAction(card, order) {
   scanButton.addEventListener("click", async () => {
     if (scanning) return;
     if (!("BarcodeDetector" in window) || !navigator.mediaDevices?.getUserMedia) {
-      scanStatus.textContent = "Este navegador no ofrece escaneo QR por cámara. Escribe la credencial privada; el código público no sirve para validar la entrega.";
+      scanStatus.textContent = "El navegador no admite el lector QR integrado o no permite la cámara. Prueba Chrome o Edge en este equipo y permite el acceso a la cámara; también puedes escribir la credencial privada.";
       input.focus();
       return;
     }
     scanButton.disabled = true;
+    scanning = true;
+    form.dataset.scanning = "true";
+    stopActiveCamera = stopCamera;
     scanStatus.textContent = "Solicitando permiso de cámara…";
     try {
       const detector = new window.BarcodeDetector({ formats: ["qr_code"] });
-      mediaStream = await navigator.mediaDevices.getUserMedia({
+      const stream = await navigator.mediaDevices.getUserMedia({
         audio: false,
         video: { facingMode: { ideal: "environment" } },
       });
-      scanning = true;
-      form.dataset.scanning = "true";
+      if (!scanning) {
+        for (const track of stream.getTracks()) track.stop();
+        return;
+      }
+      mediaStream = stream;
       camera.srcObject = mediaStream;
       camera.hidden = false;
       stopButton.hidden = false;
-      stopActiveCamera = stopCamera;
       await camera.play();
       scanStatus.textContent = "Cámara activa. Enfoca el QR privado; el código público no sirve para validar la entrega.";
       const scanFrame = async () => {
@@ -756,6 +913,16 @@ function renderKitchenOrders(summary) {
     return;
   }
 
+  const groups = new Map();
+  for (const [status, label] of Object.entries(KITCHEN_STATUS_LABELS)) {
+    const section = node("section", "kitchen-group");
+    const heading = node("h3", "kitchen-group-heading", label);
+    const list = node("div", "kitchen-group-list");
+    section.append(heading, list);
+    container.append(section);
+    groups.set(status, list);
+  }
+
   for (const order of orders) {
     const card = node("article", "work-card kitchen-ticket");
     card.dataset.status = order.status || "unknown";
@@ -832,7 +999,11 @@ function renderKitchenOrders(summary) {
 
     addKitchenAction(card, order);
     addOrderIncidentAction(card, order);
-    container.append(card);
+    const group = groups.get(order.status);
+    (group || container).append(card);
+  }
+  for (const list of groups.values()) {
+    if (!list.childElementCount) list.append(node("p", "empty-state", "Sin pedidos en este estado."));
   }
   container.setAttribute("aria-busy", "false");
 }
@@ -864,7 +1035,9 @@ function renderOrders(summary) {
     return;
   }
 
-  for (const order of orders) {
+  const compactActivity = ["tenant_admin", "establishment_admin"].includes(summary.role);
+  const visibleOrders = compactActivity && !state.showAllActivity ? orders.slice(0, 6) : orders;
+  for (const order of visibleOrders) {
     const card = node("article", "work-card");
     const heading = node("div", "work-card-heading");
     const code = node("div", "work-order-code", `Pedido ${order.public_code || "—"}`);
@@ -878,6 +1051,7 @@ function renderOrders(summary) {
 
     const details = node("div", "work-order-details");
     details.append(node("span", "work-time", formatDate(order.created_at)));
+    if (order.channel) details.append(node("span", "work-channel", order.channel === "assisted" ? "Pedido asistido" : "Pedido digital"));
     details.append(node("strong", "work-total", money(order.total_cents)));
     card.append(details);
 
@@ -889,6 +1063,11 @@ function renderOrders(summary) {
       card.append(lines);
     }
 
+    if (summary.role === "student" && order.id) {
+      const trackingLink = node("a", "button button-outline button-wide", "Ver seguimiento y recojo");
+      trackingLink.href = `/catalog?order=${encodeURIComponent(order.id)}#my-order`;
+      card.append(trackingLink);
+    }
     if (summary.role === "cashier") addCashierAction(card, order);
     if (["cashier", "tenant_admin", "establishment_admin"].includes(summary.role)) {
       addAssistedPickupCredentialAction(card, order);
@@ -910,19 +1089,28 @@ function renderOrders(summary) {
     }
     container.append(card);
   }
+  if (compactActivity && orders.length > 6) {
+    const toggle = node("button", "button button-outline", state.showAllActivity ? "Mostrar menos actividad" : `Ver toda la actividad (${orders.length})`);
+    toggle.type = "button";
+    toggle.addEventListener("click", () => { state.showAllActivity = !state.showAllActivity; renderOrders(summary); });
+    container.append(toggle);
+  }
   container.setAttribute("aria-busy", "false");
 }
 
-async function loadDashboard({ silent = false } = {}) {
-  if (state.loading || document.visibilityState === "hidden") return;
+async function loadDashboard({ silent = false, force = false } = {}) {
+  if (state.loading) {
+    if (force) state.pendingRefresh = true;
+    return;
+  }
+  if (document.visibilityState === "hidden") return;
+  if (silent && !force && state.actionPending) return;
   if (silent && document.querySelector(
     '.delivery-action[data-scanning="true"], .assisted-pickup-credential[data-visible="true"]',
   )) return;
   if (!silent && stopActiveCamera) stopActiveCamera();
   const activeElement = document.activeElement;
-  if (silent && document.body.dataset.role === "kitchen"
-    && el("dashboard-orders").contains(activeElement)
-    && activeElement.matches("input, textarea, select")) return;
+  if (silent && !force && el("dashboard-orders").contains(activeElement)) return;
   state.loading = true;
   el("refresh-dashboard").disabled = true;
   el("dashboard-metrics").setAttribute("aria-busy", "true");
@@ -941,7 +1129,7 @@ async function loadDashboard({ silent = false } = {}) {
     }
     if (document.querySelector(
       '.delivery-action[data-scanning="true"], .assisted-pickup-credential[data-visible="true"]',
-    )) {
+    ) || (silent && !force && (state.actionPending || el("dashboard-orders").contains(document.activeElement)))) {
       el("dashboard-metrics").setAttribute("aria-busy", "false");
       el("dashboard-orders").setAttribute("aria-busy", "false");
       return;
@@ -950,8 +1138,12 @@ async function loadDashboard({ silent = false } = {}) {
     renderMetrics(result);
     renderOrders(result);
     el("dashboard-alert").hidden = true;
-    if (!silent) setFeedback("Información operativa cargada desde PostgreSQL.", "success");
+    if (state.refreshFailed) {
+      setFeedback("Conexión recuperada. Información actualizada.", "success");
+      state.refreshFailed = false;
+    } else if (!silent) setFeedback("Información operativa actualizada.", "success");
   } catch (error) {
+    state.refreshFailed = true;
     if (!el("dashboard-alert").hidden) {
       // El mensaje de sesión conserva su enlace de recuperación.
     } else {
@@ -962,21 +1154,32 @@ async function loadDashboard({ silent = false } = {}) {
   } finally {
     state.loading = false;
     el("refresh-dashboard").disabled = false;
+    if (state.pendingRefresh) {
+      state.pendingRefresh = false;
+      loadDashboard({ silent: true, force: true });
+    }
   }
 }
 
-async function postOrderAction(path, payload, button) {
+async function postOrderAction(path, payload, button, { idempotent = false } = {}) {
   const token = state.csrf || csrfCookie();
   if (!token) {
     button.disabled = false;
     setFeedback("No se encontró el token CSRF. Actualiza la página antes de continuar.", "warning");
     return false;
   }
+  state.actionPending = true;
   try {
+    const headers = { "Content-Type": "application/json", "X-CSRF-Token": token };
+    if (idempotent) {
+      const bytes = new Uint8Array(16);
+      crypto.getRandomValues(bytes);
+      headers["Idempotency-Key"] = Array.from(bytes, (value) => value.toString(16).padStart(2, "0")).join("");
+    }
     const response = await fetch(`${API}${path}`, {
       method: "POST",
       credentials: "same-origin",
-      headers: { "Content-Type": "application/json", "X-CSRF-Token": token },
+      headers,
       body: JSON.stringify(payload),
     });
     const result = response.status === 204 ? {} : await response.json().catch(() => ({}));
@@ -989,12 +1192,15 @@ async function postOrderAction(path, payload, button) {
       throw new Error(result.detail || `La acción no se pudo completar (HTTP ${response.status}).`);
     }
     setFeedback(result.replayed ? "La solicitud ya había sido procesada; no se duplicó la operación." : "Operación registrada y auditada.", "success");
-    await loadDashboard({ silent: true });
-    return true;
+    await loadDashboard({ silent: true, force: true });
+    return result;
   } catch (error) {
     setFeedback(error.message || "No se pudo completar la operación.", "warning");
     button.disabled = false;
     return false;
+  } finally {
+    state.actionPending = false;
+    button.disabled = false;
   }
 }
 
@@ -1026,9 +1232,15 @@ async function logout() {
 
 el("refresh-dashboard").addEventListener("click", () => loadDashboard());
 el("logout-button").addEventListener("click", logout);
+document.getElementById("assisted-order-form")?.addEventListener("submit", submitAssistedOrder);
 state.csrf = csrfCookie();
 loadDashboard();
-const refreshMilliseconds = document.body.dataset.role === "kitchen" ? 5000 : 15000;
+syncAssistedRetry();
+loadAssistedMenu();
+// Optional data-refresh-ms on <body>; clamp to avoid excessive polling.
+const configuredRefresh = Number(document.body.dataset.refreshMs);
+const refreshMilliseconds = Number.isFinite(configuredRefresh) && configuredRefresh >= 5000
+  ? configuredRefresh : document.body.dataset.role === "kitchen" ? 5000 : 15000;
 window.setInterval(() => loadDashboard({ silent: true }), refreshMilliseconds);
 document.addEventListener("visibilitychange", () => {
   if (document.visibilityState === "visible") loadDashboard({ silent: true });

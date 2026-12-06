@@ -6,8 +6,8 @@
     <meta name="theme-color" content="#18332e">
     <meta name="description" content="Consulta ventas, cantidades, preparación, cancelaciones y excedentes de UniFood Campus.">
     <title>Reportes de ventas y operación | UniFood Campus</title>
-    <link rel="stylesheet" href="/static/app.css">
-    <script defer src="/static/reports.js"></script>
+    <link rel="stylesheet" href="/static/app.css?v=20261206b">
+    <script defer src="/static/reports.js?v=20261206b"></script>
   </head>
   <body class="dashboard-page admin-page reports-page">
     <a class="skip-link" href="#reports-main">Saltar al contenido</a>
@@ -24,12 +24,14 @@
     </header>
     <div class="dashboard-layout">
       <aside class="dashboard-rail" aria-label="Secciones del reporte">
-        <p class="dashboard-rail-label">ANÁLISIS DE OPERACIÓN</p>
-        <p class="dashboard-role-name">Ventas y servicio</p>
+        <p class="dashboard-rail-label">ESPACIO ACTIVO</p>
+        <p class="dashboard-role-name">Administración</p>
         <nav class="dashboard-nav" aria-label="Navegación secundaria">
-          <a class="dashboard-nav-link" href="#report-filter-form">Filtros</a>
-          <a class="dashboard-nav-link" href="#report-metrics">Indicadores</a>
-          <a class="dashboard-nav-link" href="#report-detail">Detalle por tanda</a>
+          <a class="dashboard-nav-link" id="report-nav-summary" href="/business/dashboard">Resumen</a>
+          <a class="dashboard-nav-link" id="report-nav-activity" href="/business/dashboard#work">Actividad reciente</a>
+          <a class="dashboard-nav-link" id="report-nav-catalog" href="/business/catalog">Gestión de catálogo</a>
+          <a class="dashboard-nav-link is-current" id="report-nav-current" href="/business/reports" aria-current="page">Reporte de ventas</a>
+          <a class="dashboard-nav-link" href="/catalog">Vista previa del catálogo</a>
         </nav>
         <p class="dashboard-rail-note">El servidor determina el concesionario o establecimiento visible en cada consulta.</p>
       </aside>

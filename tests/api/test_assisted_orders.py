@@ -102,3 +102,37 @@ def test_assisted_multi_product_shortage_rolls_back_atomically(order_client) -> 
         UUID(product_b_id): 10,
     }
     assert assisted_orders == []
+
+
+def test_cashier_can_cancel_assisted_order_and_release_inventory(order_client) -> None:
+    client, _, batch_id, product_id, _, _, test_session = order_client
+    _grant_cashier_membership(order_client)
+    csrf_token = client.cookies.get("unifood_csrf")
+    headers = {
+        "Idempotency-Key": "assisted-cancel-cashier-001",
+        "X-CSRF-Token": csrf_token,
+    }
+    created = client.post(
+        "/api/v1/orders/assisted",
+        headers=headers,
+        json={"lines": [{"product_id": product_id, "batch_id": batch_id, "quantity": 2}]},
+    )
+    assert created.status_code == 201, created.text
+
+    cancelled = client.post(
+        f"/api/v1/dashboard/orders/{created.json()['id']}/cancel",
+        headers={"X-CSRF-Token": csrf_token},
+    )
+    assert cancelled.status_code == 200, cancelled.text
+    assert cancelled.json()["status"] == "cancelled"
+
+    with test_session() as db:
+        order = db.get(Order, UUID(created.json()["id"]))
+        inventory = db.scalar(
+            select(BatchProduct).where(
+                BatchProduct.batch_id == UUID(batch_id),
+                BatchProduct.product_id == UUID(product_id),
+            )
+        )
+    assert order is not None and order.status == "cancelled"
+    assert inventory is not None and inventory.available_quantity == 10

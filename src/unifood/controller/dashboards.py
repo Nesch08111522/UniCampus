@@ -82,6 +82,32 @@ def _dashboard_page(principal: AuthenticatedPrincipal) -> HTMLResponse:
         and principal.has_permission("support:manage")
         else ""
     )
+    business_nav = '''<a class="dashboard-nav-link is-current" href="/business/dashboard">Resumen</a>
+        <a class="dashboard-nav-link" href="/business/dashboard#work">Actividad reciente</a>
+        <a class="dashboard-nav-link" href="/business/catalog">Gestión de catálogo</a>
+        <a class="dashboard-nav-link" href="/business/reports">Reporte de ventas</a>
+        <a class="dashboard-nav-link" href="/catalog">Vista previa del catálogo</a>'''
+    default_nav = f'''<a class="dashboard-nav-link is-current" href="#overview">Resumen</a>
+        <a class="dashboard-nav-link" href="#work">{work_nav_title}</a>
+        {administration_link}{reports_link}{support_link}{context_link}
+        <a class="dashboard-nav-link" href="/catalog">Volver al catálogo</a>'''
+    dashboard_nav = business_nav if role in {Role.TENANT_ADMIN, Role.ESTABLISHMENT_ADMIN} else default_nav
+    assisted_order_markup = (
+        f'''<section id="assisted-order" class="dashboard-assisted-order" aria-labelledby="assisted-order-title" data-user-id="{escape(str(principal.user.id), quote=True)}" data-establishment-id="{escape(str(principal.session.active_establishment_id), quote=True) if principal.session.active_establishment_id else ""}">
+        <div class="section-heading"><div><p class="eyebrow">Atención en caja</p><h2 id="assisted-order-title">Crear pedido asistido</h2></div></div>
+        <p class="helper-copy">Registra el pedido frente al cliente. El servidor volverá a validar disponibilidad, precios, permisos y el contexto activo.</p>
+        <form id="assisted-order-form" class="admin-form">
+          <div class="admin-form-grid">
+            <div class="field-group"><label for="assisted-product">Producto disponible</label><select id="assisted-product" required><option value="">Cargando menú…</option></select></div>
+            <div class="field-group"><label for="assisted-quantity">Cantidad</label><input id="assisted-quantity" type="number" min="1" max="30" value="1" required></div>
+          </div>
+          <button id="assisted-order-submit" class="button button-primary" type="submit">Registrar pedido asistido</button>
+          <p id="assisted-order-feedback" class="form-feedback" role="status" aria-live="polite"></p>
+        </form>
+      </section>'''
+        if role is Role.CASHIER
+        else ""
+    )
     role_value = escape(role.value, quote=True)
     content = f"""<!doctype html>
 <html lang="es">
@@ -91,8 +117,8 @@ def _dashboard_page(principal: AuthenticatedPrincipal) -> HTMLResponse:
   <meta name="theme-color" content="#18332e">
   <meta name="description" content="Panel operativo UniFood Campus: {description}">
   <title>{title} | UniFood Campus</title>
-  <link rel="stylesheet" href="/static/app.css">
-  <script defer src="/static/dashboard.js"></script>
+  <link rel="stylesheet" href="/static/app.css?v=20261206b">
+  <script defer src="/static/dashboard.js?v=20261206c"></script>
 </head>
 <body class="dashboard-page" data-role="{role_value}">
   <a class="skip-link" href="#dashboard-main">Saltar al contenido</a>
@@ -115,13 +141,7 @@ def _dashboard_page(principal: AuthenticatedPrincipal) -> HTMLResponse:
       <p class="dashboard-rail-label">ESPACIO ACTIVO</p>
       <p class="dashboard-role-name">{title}</p>
       <nav class="dashboard-nav" aria-label="Navegación secundaria">
-        <a class="dashboard-nav-link is-current" href="#overview">Resumen</a>
-        <a class="dashboard-nav-link" href="#work">{work_nav_title}</a>
-        {administration_link}
-        {reports_link}
-        {support_link}
-        {context_link}
-        <a class="dashboard-nav-link" href="/catalog">Volver al catálogo</a>
+        {dashboard_nav}
       </nav>
       <p class="dashboard-rail-note">Tus datos se consultan dentro del ámbito autorizado por el servidor.</p>
       </aside>
@@ -147,6 +167,7 @@ def _dashboard_page(principal: AuthenticatedPrincipal) -> HTMLResponse:
         </div>
         <div id="dashboard-metrics" class="dashboard-metrics" aria-busy="true"></div>
       </section>
+      {assisted_order_markup}
       <section id="work" class="dashboard-work-section" aria-labelledby="work-title">
         <div class="section-heading">
           <div>

@@ -677,9 +677,19 @@ def _create_reservation_cancel_function(connection: Connection) -> None:
              WHERE o.id = target_order
                AND o.tenant_id = {_TENANT_ID}
                AND o.user_id = {_USER_ID}
-               AND o.channel = 'digital'
-               AND public.unifood_has_permission(
-                   'orders:cancel_own', o.tenant_id, o.establishment_id
+               AND (
+                   (
+                       o.channel = 'digital'
+                       AND public.unifood_has_permission(
+                           'orders:cancel_own', o.tenant_id, o.establishment_id
+                       )
+                   )
+                   OR (
+                       o.channel = 'assisted'
+                       AND public.unifood_has_permission(
+                           'orders:assisted_create', o.tenant_id, o.establishment_id
+                       )
+                   )
                )
              FOR UPDATE;
             IF NOT FOUND THEN

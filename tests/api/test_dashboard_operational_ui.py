@@ -1,5 +1,9 @@
 from __future__ import annotations
 
+from types import SimpleNamespace
+
+from unifood.controller.dashboards import _dashboard_page
+
 
 def test_dashboard_script_offers_operational_details_and_incident_reporting(order_client) -> None:
     client, *_ = order_client
@@ -34,7 +38,7 @@ def test_kitchen_display_renders_operational_ticket_without_financial_values(ord
 
     assert script.status_code == styles.status_code == 200
     assert "renderKitchenOrders" in script.text
-    kitchen_renderer = script.text.split("function renderKitchenOrders(summary) {", 1)[1].split(
+    kitchen_renderer = script.text.replace("\r\n", "\n").split("function renderKitchenOrders(summary) {", 1)[1].split(
         "\n}\n", 1
     )[0]
     for marker in (
@@ -68,13 +72,34 @@ def test_cashier_and_admin_payment_tools_are_wired_to_order_cards(order_client) 
     assert "/payments/reconcile" in response.text
 
 
+def test_cashier_ui_exposes_assisted_order_form_and_idempotency_contract(order_client) -> None:
+    client, *_ = order_client
+
+    principal = SimpleNamespace(
+        role="cashier", user=SimpleNamespace(id="user", display_name="Caja"),
+        session=SimpleNamespace(active_establishment_id="establishment"),
+        active_memberships=(), saas_admin_granted=False, has_permission=lambda _: True,
+    )
+    page = _dashboard_page(principal)
+    script = client.get("/static/dashboard.js")
+
+    assert page.status_code == 200
+    html = page.body.decode()
+    assert 'id="assisted-order-form"' in html
+    assert 'id="assisted-product"' in html
+    assert script.status_code == 200
+    assert '/orders/assisted' in script.text
+    assert '"Idempotency-Key": pendingAssisted.key' in script.text
+    assert 'X-CSRF-Token' in script.text
+
+
 def test_delivery_scanner_prevents_duplicate_streams_and_late_reads(order_client) -> None:
     client, *_ = order_client
     script = client.get("/static/dashboard.js")
 
     assert script.status_code == 200
     assert "if (scanning) return;" in script.text
-    assert "const matches = await detector.detect(camera);\n            if (!scanning) return;" in script.text
+    assert "const matches = await detector.detect(camera);\n            if (!scanning) return;" in script.text.replace("\r\n", "\n")
     assert "track.stop()" in script.text
 
 

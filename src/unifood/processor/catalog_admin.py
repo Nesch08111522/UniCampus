@@ -444,7 +444,16 @@ def create_staff(session: Session, principal: AuthenticatedPrincipal, establishm
         raise AdminInvalid("El perfil solicitado no es operativo ni está permitido.")
     def operation():
         establishment = _get_target_establishment(session, principal, establishment_id)
+        set_rls_context(
+            session, user_id=principal.user.id, tenant_id=establishment.tenant_id,
+            establishment_id=establishment.id, session_token_hash=principal.session.token_hash,
+            lookup_email=email.lower(),
+        )
         user = session.scalar(select(User).where(User.email == email.lower()))
+        set_rls_context(
+            session, user_id=principal.user.id, tenant_id=establishment.tenant_id,
+            establishment_id=establishment.id, session_token_hash=principal.session.token_hash,
+        )
         if user is None:
             raise AdminNotFound("La cuenta debe registrarse primero como estudiante; no se admite crear credenciales sin un flujo de invitación.")
         membership = session.scalar(

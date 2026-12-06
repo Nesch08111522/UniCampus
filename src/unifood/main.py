@@ -44,6 +44,11 @@ def student_portal() -> FileResponse:
     return FileResponse(static_dir / "index.html")
 
 
+@app.get("/estudiantes/cuenta", include_in_schema=False)
+def student_account_page() -> FileResponse:
+    return FileResponse(static_dir / "index.html")
+
+
 @app.get("/estudiantes/manifest.webmanifest", include_in_schema=False)
 def student_manifest() -> FileResponse:
     return FileResponse(

@@ -1,5 +1,14 @@
 # UniFood Campus — estado y trabajo pendiente
 
+## Frontend KDS — revisión actual
+
+- [x] Agrupar pedidos de cocina por estado, mantener el foco durante el refresco automático y mostrar recuperación de conexión; pruebas Node de comportamiento: 2 aprobadas.
+- [x] Ejecutar la suite en Compose PostgreSQL aislado: 255 aprobadas y dos omitidas; la prueba DEMO positiva también pasó por separado en 0014 y el rechazo en 0016 se verificó explícitamente.
+- [ ] Revisar por separado la compatibilidad y la política de seguridad del aprovisionador DEMO con 0015/0016 antes de admitir esas revisiones; no modificar la lista de seguridad sin validación.
+- [x] Añadir cancelación de estudiante, reintento idempotente de caja, protección contra respuestas tardías, seguimiento desde historial y limpieza de cámara pendiente; siete pruebas frontend Node aprobadas.
+- [x] Recorrer en navegador con datos DEMO aislados: reserva y pago manual sintético, cocina, emisión y entrega manual de credencial, cancelación asistida y reactivación de categoría/producto/tanda.
+- [ ] Validar cámara física, teclado completo, lectores de pantalla y dispositivos reales; el navegador automatizado no sustituye esas pruebas.
+
 **Actualizado:** 4 de diciembre de 2026, 12:48 (UTC−05:00)
 
 **Estado global:** `not_ready` para personas reales. Fases 9 y 10 siguen desplegadas en `uniFoodBD` (`0013_pickup_credential_lifecycle`), último estado operativo conocido. Fase 12 está implementada parcialmente en el árbol local para reportes y soporte; la suite local y un runner PostgreSQL aislado r3 la validaron (238 passed; `alembic_version=0014_phase12_reporting`). La revisión 0014 no se aplicó a `uniFoodBD`, que permanece en 0013; faltan superficies de administración SaaS/concesionario y recorridos visuales/autenticados.
@@ -38,7 +47,7 @@ Ver [informe actualizado del 4 de diciembre](reports/estado-2026-12-04.md), [inf
 | 4 Dashboards | Login/derivación y dashboard API 200 para seis perfiles DEMO | Recorrer todas las vistas en navegador y probar el padrón real, accesibilidad y contexto múltiple |
 | 5 Catálogo | Fixture DEMO VITUTE con producto/tanda; CRUD existente parcial | Reactivación visible, onboarding real de personal y permisos/UI de negocio |
 | 6 Reservas | Parcial | Validar ventana temporal en función SQL; cubrir worker/ledger/concurrencia en PostgreSQL |
-| 7 Pedidos | Parcial | Comparar canal en replay, añadir acciones UI asistidas/cancelación, completar incidencias |
+| 7 Pedidos | Parcial | Idempotencia y cancelación asistida implementadas; falta ampliar replay con cambios de payload y completar recorridos visuales |
 | 8 Caja/pagos | Parcial | Completar UI de conciliación/devoluciones y verificar estados tardíos en flujo real |
 | 9 Cocina/KDS | Implementada y desplegada en uniFoodBD/0013 | Probar cola con pedido pagado controlado; recorrido visual accesible/tableta pendiente |
 | 10 Entrega/QR | Implementada y desplegada en uniFoodBD/0013 | Falta recorrido autenticado de emisión/entrega con pedido elegible y prueba de cámara física |
@@ -67,11 +76,12 @@ Ver [informe actualizado del 4 de diciembre](reports/estado-2026-12-04.md), [inf
 - [ ] Diseñar alta inicial segura de personas reales, validación de correo e invitación/recuperación; no asignar privilegios reales a los usuarios DEMO ni crear roles por SQL manual.
 - [ ] Para un piloto real, recibir padrón nominal, tenant/establecimiento exacto, aprobadores y autorización SaaS; no se recibieron identidades reales.
 - [ ] Completar recuperación de contraseña solo con verificación real de correo; no simular proveedor.
-- [ ] Validar dentro de la función de reserva que la tanda está vigente por fecha/hora y establecimiento.
-- [ ] Asegurar que la idempotencia compara canal y payload relevante al reproducir pedidos digitales/asistidos.
-- [ ] Añadir a la interfaz de caja creación asistida/cancelación; completar conciliación, rechazo y solicitudes de devolución visibles y trazables.
-- [ ] Añadir UI para reactivar categorías, productos y tandas desactivadas, respetando permisos.
-- [x] Añadir consulta/paginación y resolución/reapertura auditadas de incidencias en Fase 12; validado en PostgreSQL aislado r3. El despliegue de 0014 sigue pendiente y debe planificarse con respaldo. El desplegador de Transactional Outbox con idempotencia, reintentos y vista de fallos sigue pendiente.
+- [x] Validar dentro de la función de reserva que la tanda está vigente por fecha/hora, activa y vinculada al establecimiento; la migración `0015_reservation_batch_window` reinstala la función atómica con esas condiciones.
+- [x] Asegurar que la idempotencia compara canal, establecimiento y líneas agrupadas al reproducir pedidos digitales/asistidos; falta añadir casos automatizados con cambios de payload y total.
+- [x] Añadir a la interfaz de caja la creación y cancelación asistidas desde el menú/pedidos operativos, con CSRF, permisos, liberación de reserva, idempotencia y auditoría; queda pendiente el recorrido visual completo de conciliación/devolución.
+- [x] Añadir UI para reactivar categorías, productos y tandas desactivadas, respetando permisos; usa los `PATCH` administrativos existentes y conserva CSRF/auditoría del backend.
+- [x] Añadir consulta/paginación y resolución/reapertura auditadas de incidencias en Fase 12; validado en PostgreSQL aislado r3. El despliegue de 0014 sigue pendiente y debe planificarse con respaldo.
+- [x] Habilitar el procesador de Transactional Outbox: reclamación concurrente con `SKIP LOCKED`, incremento de intentos, `processed_at`, `last_error`, máximo de reintentos y despacho idempotente por `event_id`; integrado en `reservation-worker` sin simular proveedores externos.
 
 ### P2 — Validación y preparación del piloto
 
@@ -86,6 +96,8 @@ Ver [informe actualizado del 4 de diciembre](reports/estado-2026-12-04.md), [inf
 - [ ] Recibir criterios de fases 11, 13 y 14 y artefactos APF1/APF2/WP01–WP06/T0–T1; completar/validar la matriz de trazabilidad antes de aceptar alcance adicional.
 
 ## Operación local segura
+
+- [x] Corregir el arranque local cuando Windows rechaza el binding `127.0.0.1:5433`: Compose y el lanzador usan `POSTGRES_PORT=55433` por defecto, sin modificar volúmenes ni sobrescribir una elección explícita distinta.
 
 - Inicio Windows: ejecuta `.\start-local.cmd`.
 - Revisar estado: `docker compose ps`.

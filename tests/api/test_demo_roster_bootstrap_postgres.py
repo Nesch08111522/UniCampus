@@ -21,6 +21,7 @@ from unifood.persistence.models import (
 from unifood.processor.authentication_service import login
 from unifood.processor.demo_roster_bootstrap import (
     DEMO_EMAILS,
+    SUPPORTED_ALEMBIC_REVISIONS,
     DemoBootstrapSafetyError,
     provision_demo_roster,
 )
@@ -106,6 +107,9 @@ def test_bootstrap_works_against_isolated_postgres_clone_and_rolls_back(
 ) -> None:
     session, connection, has_bypassrls = isolated_postgres_bootstrap_session
     database_name = connection.execute(text("SELECT current_database()")).scalar_one()
+    revision = connection.execute(text("SELECT version_num FROM alembic_version")).scalar_one()
+    if revision not in SUPPORTED_ALEMBIC_REVISIONS:
+        pytest.skip("Bootstrap DEMO requiere una revisión admitida; validar en clon aislado 0014")
     result = provision_demo_roster(
         session,
         database_name=database_name,
@@ -139,3 +143,18 @@ def test_bootstrap_works_against_isolated_postgres_clone_and_rolls_back(
     assert session.scalar(select(func.count()).select_from(BatchProduct)) == 1
     assert session.execute(text("SELECT count(*) FROM orders")).scalar_one() == 0
     assert session.execute(text("SELECT count(*) FROM payment_attempts")).scalar_one() == 0
+
+
+def test_bootstrap_rejects_unsupported_postgres_revision(
+    isolated_postgres_bootstrap_session: tuple[Session, Connection, bool],
+) -> None:
+    session, connection, has_bypassrls = isolated_postgres_bootstrap_session
+    revision = connection.execute(text("SELECT version_num FROM alembic_version")).scalar_one()
+    if revision in SUPPORTED_ALEMBIC_REVISIONS:
+        pytest.skip("La protección de revisión se verifica en el clon con migraciones posteriores")
+    database_name = connection.execute(text("SELECT current_database()")).scalar_one()
+    with pytest.raises(DemoBootstrapSafetyError, match="revisión Alembic"):
+        provision_demo_roster(
+            session, database_name=database_name, confirmed_target=database_name,
+            has_bypassrls=has_bypassrls, now=datetime(2026, 12, 4, 2, 16, tzinfo=UTC),
+        )

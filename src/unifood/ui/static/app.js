@@ -19,6 +19,7 @@ const STATUS_LABELS = {
 };
 const PAYMENT_LABELS = {
   pending: "Pago pendiente de registro en el local",
+  reconciliation: "Pago en conciliación",
   confirmed: "Pago confirmado",
   rejected: "Pago rechazado",
   refund_pending: "Reembolso pendiente",
@@ -59,6 +60,9 @@ const menuItems = el("menu-items");
 const cartItems = el("cart-items");
 const authForm = el("auth-form");
 const checkoutButton = el("checkout-button");
+document.body?.classList?.toggle("account-view", window.location.pathname === "/estudiantes/cuenta");
+let menuRequest = 0;
+let establishmentsRequest = 0;
 
 function element(tag, className, text) {
   const node = document.createElement(tag);
@@ -155,6 +159,19 @@ function renderMenu() {
   }
   for (const item of state.menu) {
     const card = element("article", "menu-card");
+    if (item.photo_url) {
+      try {
+        const photoUrl = new URL(item.photo_url, window.location.origin);
+        if (["https:", "http:"].includes(photoUrl.protocol)) {
+          const photo = element("img", "menu-card-image");
+          photo.src = photoUrl.href;
+          photo.alt = "";
+          photo.loading = "lazy";
+          photo.addEventListener("error", () => photo.remove(), { once: true });
+          card.append(photo);
+        }
+      } catch { /* A missing or invalid product photo must not hide the menu. */ }
+    }
     const top = element("div", "menu-card-top");
     top.append(element("h3", "", item.name));
     top.append(element("span", "product-price", money(item.price_cents)));
@@ -190,7 +207,7 @@ function renderCart() {
   el("cart-count").setAttribute("aria-label", `${count} ${count === 1 ? "producto" : "productos"}`);
   el("cart-total").textContent = money(cartTotal());
   const pendingForCurrentUser = state.pendingCheckout && state.user?.id === state.pendingCheckout.userId;
-  const canOrder = Boolean(state.user && !state.checkoutInFlight && (pendingForCurrentUser || (state.establishmentId && count > 0 && !state.pendingCheckout)));
+  const canOrder = Boolean(state.user?.role === "student" && !state.checkoutInFlight && (pendingForCurrentUser || (state.establishmentId && count > 0 && !state.pendingCheckout)));
   checkoutButton.disabled = !canOrder;
   checkoutButton.textContent = state.pendingCheckout ? "Reintentar reserva" : "Reservar pedido";
   siteSelect.disabled = Boolean(state.pendingCheckout) || state.sites.length === 0;
@@ -310,8 +327,14 @@ function restorePendingCheckout() {
 
 function renderSession() {
   const signedIn = Boolean(state.user);
+  const preview = window.location.pathname === "/catalog" && signedIn && state.user.role !== "student";
+  document.body.classList.toggle("catalog-preview", preview);
+  el("catalog-preview-banner").hidden = !preview;
+  if (preview) el("preview-return").href = state.user.redirect_path || "/empleados";
   el("session-label").textContent = signedIn ? `Hola, ${state.user.display_name}` : "Sesión no iniciada";
   el("login-link").hidden = signedIn;
+  el("account-link").hidden = !signedIn || state.user?.role !== "student";
+  el("order-history-link").hidden = !signedIn || state.user?.role !== "student";
   el("logout-button").hidden = !signedIn;
   el("logout-button").disabled = state.checkoutInFlight;
   authForm.hidden = signedIn;
@@ -353,6 +376,7 @@ function showOrder(order) {
     lines.append(row);
   }
   const canIssueCredential = status === "ready" && order.payment_status === "confirmed";
+  el("cancel-order").hidden = status !== "pending_payment" || order.payment_status !== "pending";
   el("credential-panel").hidden = !canIssueCredential;
   el("issue-pickup-credential").hidden = !canIssueCredential;
   if (!canIssueCredential) clearPickupCredential();
@@ -423,11 +447,12 @@ async function issuePickupCredential() {
   }
 }
 
-async function loadOrder(orderId = state.lastOrderId) {
+async function loadOrder(orderId = state.lastOrderId, { silent = false } = {}) {
   if (!state.user || !orderId) return;
-  setFeedback("tracking-feedback", "Consultando estado…", "info");
+  if (!silent) setFeedback("tracking-feedback", "Consultando estado…", "info");
   try {
     const order = await api(`/orders/${encodeURIComponent(orderId)}`);
+    if (!state.user || (silent && state.lastOrderId !== orderId)) return;
     showOrder(order);
   } catch (error) {
     setFeedback("tracking-feedback", error instanceof ApiError && error.status === 404
@@ -436,7 +461,26 @@ async function loadOrder(orderId = state.lastOrderId) {
   }
 }
 
+async function cancelOrder() {
+  const orderId = state.lastOrderId;
+  if (!orderId || !state.user || !window.confirm("¿Cancelar este pedido y liberar la reserva?")) return;
+  const button = el("cancel-order");
+  button.disabled = true;
+  try {
+    await api(`/orders/${encodeURIComponent(orderId)}/cancel`, {
+      method: "POST", headers: { "X-CSRF-Token": state.csrfToken || readCookie("unifood_csrf") },
+    });
+    await loadOrder(orderId);
+    if (state.establishmentId) await loadMenu(state.establishmentId);
+  } catch (error) {
+    setFeedback("tracking-feedback", error.message || "No se pudo cancelar el pedido.");
+  } finally {
+    button.disabled = false;
+  }
+}
+
 async function loadMenu(establishmentId) {
+  const request = ++menuRequest;
   state.establishmentId = establishmentId || "";
   const selectedEstablishment = state.establishments.find((entry) => entry.id === state.establishmentId);
   if (selectedEstablishment) state.siteId = selectedEstablishment.site_id;
@@ -452,19 +496,22 @@ async function loadMenu(establishmentId) {
   setFeedback("catalog-status", "Cargando menú…", "info");
   try {
     const response = await api(`/catalog/establishments/${encodeURIComponent(state.establishmentId)}/menu`);
+    if (request !== menuRequest) return;
     state.menu = Array.isArray(response.items) ? response.items : [];
     setFeedback("catalog-status", state.menu.length ? `${state.menu.length} opciones en el menú.` : "No hay productos disponibles por ahora.", "info");
     renderMenu();
     renderCart();
   } catch (error) {
+    if (request !== menuRequest) return;
     setFeedback("catalog-status", error.message || "No se pudo cargar el menú.");
     menuItems.replaceChildren(element("p", "empty-state", "No se pudo cargar este menú. Comprueba tu conexión y vuelve a actualizar."));
   } finally {
-    menuItems.setAttribute("aria-busy", "false");
+    if (request === menuRequest) menuItems.setAttribute("aria-busy", "false");
   }
 }
 
 async function loadEstablishments(siteId, preferredId = "") {
+  const request = ++establishmentsRequest;
   state.siteId = siteId || "";
   state.establishments = [];
   establishmentSelect.disabled = true;
@@ -475,6 +522,7 @@ async function loadEstablishments(siteId, preferredId = "") {
   try {
     const query = new URLSearchParams({ site_id: siteId });
     const establishments = await api(`/catalog/establishments?${query.toString()}`);
+    if (request !== establishmentsRequest) return;
     state.establishments = Array.isArray(establishments) ? establishments : [];
     setSelectOptions(establishmentSelect, state.establishments, "Elige una cafetería", preferredId);
     establishmentSelect.disabled = Boolean(state.pendingCheckout) || state.establishments.length === 0;
@@ -486,6 +534,7 @@ async function loadEstablishments(siteId, preferredId = "") {
     establishmentSelect.value = selected;
     await loadMenu(selected);
   } catch (error) {
+    if (request !== establishmentsRequest) return;
     setFeedback("catalog-status", error.message || "No se pudieron cargar las cafeterías.");
     setSelectOptions(establishmentSelect, [], "No se pudieron cargar");
   }
@@ -558,7 +607,7 @@ async function submitPendingCheckout() {
   el("logout-button").disabled = true;
   checkoutButton.disabled = true;
   checkoutButton.textContent = "Enviando…";
-  setFeedback("checkout-status", "Solicitando una reserva de cinco minutos…", "info");
+  setFeedback("checkout-status", "Solicitando reserva…", "info");
   try {
     const order = await api("/orders", {
       method: "POST",
@@ -581,6 +630,8 @@ async function submitPendingCheckout() {
       ? "Se recuperó la confirmación anterior. El QR privado se genera cuando el pedido esté listo y pagado."
       : "Reserva confirmada. El QR privado aparecerá cuando el pedido esté listo y pagado.", order.replayed ? "warning" : "success");
     showOrder(order);
+    await loadOrder(order.id);
+    if (state.establishmentId) await loadMenu(state.establishmentId);
     const behavior = globalThis.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth";
     el("my-order").scrollIntoView({ behavior, block: "start" });
   } catch (error) {
@@ -649,9 +700,13 @@ async function submitAuthentication(event) {
     }
     el("password").value = "";
     renderSession();
+    if (window.location.pathname === "/estudiantes/cuenta") {
+      window.location.assign("/estudiantes/");
+      return;
+    }
     setFeedback("auth-feedback", state.authMode === "register" ? "Cuenta creada e inicio de sesión listo." : "Sesión iniciada.", "success");
-    let rememberedOrder = "";
-    try { rememberedOrder = sessionStorage.getItem(RECENT_ORDER_KEY) || ""; } catch { /* No se requiere almacenamiento para consultar el catálogo. */ }
+    let rememberedOrder = requestedOrderId();
+    try { rememberedOrder ||= sessionStorage.getItem(RECENT_ORDER_KEY) || ""; } catch { /* No se requiere almacenamiento para consultar el catálogo. */ }
     if (rememberedOrder) {
       state.lastOrderId = rememberedOrder;
       await loadOrder(rememberedOrder);
@@ -662,6 +717,11 @@ async function submitAuthentication(event) {
     submit.disabled = false;
     submit.textContent = state.authMode === "register" ? "Crear cuenta e iniciar sesión" : "Iniciar sesión";
   }
+}
+
+function requestedOrderId() {
+  const value = new URLSearchParams(window.location.search).get("order") || "";
+  return /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value) ? value : "";
 }
 
 async function restoreSession() {
@@ -675,8 +735,8 @@ async function restoreSession() {
     }
     state.user = user;
     renderSession();
-    let rememberedOrder = "";
-    try { rememberedOrder = sessionStorage.getItem(RECENT_ORDER_KEY) || ""; } catch { /* Opcional. */ }
+    let rememberedOrder = requestedOrderId();
+    try { rememberedOrder ||= sessionStorage.getItem(RECENT_ORDER_KEY) || ""; } catch { /* Opcional. */ }
     if (rememberedOrder) {
       state.lastOrderId = rememberedOrder;
       await loadOrder(rememberedOrder);
@@ -829,6 +889,7 @@ establishmentSelect.addEventListener("change", async () => {
 
 el("reload-menu").addEventListener("click", () => loadMenu(state.establishmentId));
 el("refresh-order").addEventListener("click", () => loadOrder());
+el("cancel-order").addEventListener("click", cancelOrder);
 el("issue-pickup-credential").addEventListener("click", issuePickupCredential);
 el("auth-mode-toggle").addEventListener("click", () => setAuthMode(state.authMode === "login" ? "register" : "login"));
 authForm.addEventListener("submit", submitAuthentication);
@@ -837,6 +898,11 @@ el("deactivate-form").addEventListener("submit", deactivateAccount);
 checkoutButton.addEventListener("click", checkout);
 el("logout-button").addEventListener("click", logout);
 window.addEventListener("pagehide", clearPickupCredential, { once: true });
+window.setInterval(() => {
+  if (document.visibilityState === "visible" && state.user?.role === "student" && state.lastOrderId && !state.pickupCredential) {
+    loadOrder(state.lastOrderId, { silent: true });
+  }
+}, 10000);
 
 setAuthMode(state.authMode);
 restoreCart();

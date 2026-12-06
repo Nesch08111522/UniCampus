@@ -8,6 +8,15 @@ const productSelect = document.getElementById("report-product");
 const metricsSection = document.getElementById("report-metrics");
 const exportButton = document.getElementById("report-export");
 const scope = window.location.pathname.startsWith("/platform/") ? "platform" : "business";
+if (scope === "platform") {
+  document.getElementById("report-nav-summary").href = "/platform/dashboard";
+  document.getElementById("report-nav-activity").href = "/platform/support";
+  document.getElementById("report-nav-activity").textContent = "Soporte y auditoría";
+  document.getElementById("report-nav-catalog").href = "/platform/catalog";
+  document.getElementById("report-nav-catalog").textContent = "Campus y concesionarios";
+  document.getElementById("report-nav-current").href = "/platform/reports";
+  document.getElementById("report-nav-current").textContent = "Reportes globales";
+}
 const dateFormatter = new Intl.DateTimeFormat("es-PE", {
   dateStyle: "medium", timeStyle: "short", timeZone: "America/Lima",
 });
